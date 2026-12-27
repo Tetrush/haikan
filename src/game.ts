@@ -25,6 +25,7 @@ export const enemy=(g:Game)=>{
  return {...e,name,title:isBoss(g)?'フロアボス':e.title,hp:Math.ceil(e.hp*(1+(f-1)*C.floorHpStep)),reward:Math.ceil(e.reward*(1+(f-1)*C.floorRewardStep))};
 };
 export const inheritance=(g:Game)=>Math.min(has(g,'boss-carry')?C.bossCarryCap:12,g.inherit+(has(g,'legacy')?2:0)+(has(g,'boss-carry')?C.bossCarry:0));
+export const needsCarryConfirmation=(g:Game)=>g.phase==='inherit'&&!g.resultPending&&inheritance(g)>0&&g.player.length>0&&g.carry.length===0;
 export const foresight=(g:Game)=>Math.min(13,g.vision+(has(g,'oracle')?3:0));
 export const offered=(g:Game)=>C.offers+(has(g,'lens')?1:0)+(has(g,'boss-offers')?C.bossExtraOffers:0);
 export const extraDraws=(g:Game)=>has(g,'boss-draw')?C.bossExtraDraw:0;

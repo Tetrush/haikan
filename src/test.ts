@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {RULES as C, BOSS_RELICS, TOTAL_STAGES} from './config.ts';
 import { score, nextDora, type Tile } from './scoring.ts';
-import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, kanKinds, floorOf, battleOf, isBoss, rerollPrice, offered, type Game } from './game.ts';
+import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, kanKinds, floorOf, battleOf, isBoss, rerollPrice, offered, needsCarryConfirmation, type Game } from './game.ts';
 const tiles=(k:number[])=>k.map((kind,id)=>({id,kind}));
 const hand=tiles([1,2,3,4,5,6,10,11,12,23,24,25,13,13]);
 const h=score(hand,[],[],25);assert(h.complete);assert(h.yaku.includes('平和'));assert(h.yaku.includes('断么九'));assert.equal(h.points,2600);
@@ -86,4 +86,8 @@ q=winning(TOTAL_STAGES,1);q=reduce(q,{type:'end'});assert.equal(q.phase,'bossRew
 q=fixture(kinds,[0,8,33]);q.relics.push('boss-draw','boss-reroll','boss-offers');q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.draws,2);assert.equal(offered(q),5);assert.equal(q.offers.length,5);assert.equal(q.freeRerolls,2);q.gold=0;assert.equal(rerollPrice(q),0);q=reduce(q,{type:'reroll'});assert.equal(q.freeRerolls,1);q=reduce(q,{type:'reroll'});assert.equal(q.freeRerolls,0);assert.equal(q.gold,0);assert.equal(reduce(q,{type:'reroll'}),q);q=reduce(q,{type:'skip'});assert.equal(q.draws,1);assert.equal(q.freeRerolls,0);q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.freeRerolls,2);check(q);
 q=fixture(kinds,[0,8,33]);q.inherit=9;q.relics.push('legacy','boss-carry');assert.equal(inheritance(q),13);const normal=playerScore(q).total;q.relics.push('boss-score');assert.equal(playerScore(q).total,Math.floor(normal*1.5));
 q=winning(4,50);q.relics.push('boss-leech');q=reduce(q,{type:'end'});assert.equal(q.hp,51,'overkill should not heal more than actual HP removed');assert.equal(q.result?.leech,1);
+// Empty carry is legal, but UI asks for confirmation when a usable slot exists.
+q=newGame(123);q.phase='inherit';q.inherit=0;assert(!needsCarryConfirmation(q));q.inherit=1;assert(needsCarryConfirmation(q));q.carry=[q.player[0].id];assert(!needsCarryConfirmation(q));q.carry=[];q.resultPending=true;assert(!needsCarryConfirmation(q));q.resultPending=false;q.phase='route';assert(!needsCarryConfirmation(q));q.phase='inherit';q.inherit=0;q.relics.push('boss-carry');assert(needsCarryConfirmation(q));
+// High score differences compound exponentially; retain the current balance rule.
+assert.equal(damage(119000,true),49152);assert.equal(damage(128000,true),196608);
 console.log('All assertions passed.');
