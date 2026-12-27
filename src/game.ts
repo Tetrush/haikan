@@ -29,13 +29,30 @@ export const enemy=(g:Game)=>{
  const name=isBoss(g)?(['石塔の守護者','九門の番人','牌環の主'][f-1]??'牌環の主'):e.name;
  return {...e,name,title:isBoss(g)?'フロアボス':e.title,hp:Math.ceil(e.hp*(1+(f-1)*C.floorHpStep)),reward:Math.ceil(e.reward*(1+(f-1)*C.floorRewardStep))};
 };
-export const inheritance=(g:Game)=>Math.min(has(g,'boss-carry')?C.bossCarryCap:12,g.inherit+(has(g,'legacy')?2:0)+(has(g,'boss-carry')?C.bossCarry:0));
+export const inheritance=(g:Game)=>Math.min(C.bossCarryCap,Math.min(g.inherit,C.inheritCosts.length)+(has(g,'legacy')?2:0)+(has(g,'boss-carry')?C.bossCarry:0));
+// One-time migration of v0.5.1 saves: refund the removed upgrade levels
+// and keep only the selected tiles that fit the new cap.
+export function migrateInheritance(g:Game):Game{
+ const oldLevel=g.inherit,level=Math.min(oldLevel,C.inheritCosts.length);
+ const legacyCosts=[4,6,8,12,16,22,30,40,52];
+ const refund=legacyCosts.slice(level,oldLevel).reduce((sum,cost)=>sum+cost,0);
+ const max=inheritance({...g,inherit:level});
+ const carry=g.carry.slice(0,max);
+ if(level===oldLevel&&carry.length===g.carry.length)return g;
+ const next={...g,inherit:level,gold:g.gold+refund,carry,log:[...g.log]};
+ log(next,'継承仕様更新：上限を調整'+(refund?'／廃止レベルの費用 '+refund+'G を返還':''));
+ return next;
+}
 export const needsCarryConfirmation=(g:Game)=>g.phase==='inherit'&&!g.resultPending&&inheritance(g)>0&&g.player.length>0&&g.carry.length===0;
 export const foresight=(g:Game)=>Math.min(13,g.vision+(has(g,'oracle')?3:0));
 export const offered=(g:Game)=>C.offers+(has(g,'lens')?1:0)+(has(g,'boss-offers')?C.bossExtraOffers:0)+(has(g,'comeback')&&g.comebackTurn===g.turn?2:0);
 export const extraDraws=(g:Game,turn=g.turn)=>(has(g,'boss-draw')?C.bossExtraDraw:0)+(has(g,'boss-opening')&&turn<=3?2:0);
 export const rerollPrice=(g:Game)=>g.freeRerolls>0?0:C.reroll+floorOf(g.stage)-1+(g.paidRerolls??0)*C.rerollIncrease+(has(g,'boss-ancestor')?1:0)+(has(g,'boss-economy')?1:0);
-export const carryPrice=(g:Game,n=g.carry.length)=>{const k=Math.max(0,n-(has(g,'boss-ancestor')?2:0));return Math.ceil(k*(k+1)/2*(has(g,'bag')?.8:1))};
+export const carrySurcharge=(n:number)=>(C.carryCosts[n]??Infinity)-n*(n+1)/2;
+export const carryPrice=(g:Game,n=g.carry.length)=>{
+ const k=Math.max(0,n-(has(g,'boss-ancestor')?2:0)),total=k*(k+1)/2+carrySurcharge(n);
+ return has(g,'bag')?Math.ceil(total*4/5):total;
+};
 export const shopPrice=(g:Game,cost:number)=>Math.ceil(cost*(has(g,'merchant')?.8:1));
 export const maxLife=(g:Game)=>C.life+(has(g,'vessel')?15:0);
 export const interest=(g:Game)=>Math.min(C.interestCap+(has(g,'compound')?2:0)+(has(g,'boss-economy')?5:0),Math.floor(g.gold/C.interestStep));
@@ -234,7 +251,7 @@ export function reduce(old:Game,a:Action):Game{
  case 'carry':{
   if(!['route','shop','inherit'].includes(g.phase)||!g.player.some(t=>t.id===a.id))return old;
   if(g.carry.includes(a.id))g.carry=g.carry.filter(id=>id!==a.id);else if(g.carry.length<inheritance(g))g.carry.push(a.id);else return old;break}
- case 'start':if(g.phase!=='inherit'||g.gold<carryPrice(g))return old;if(g.carry.length){const fee=carryPrice(g);g.gold-=fee;log(g,'継承 '+g.carry.length+'枚：−'+fee+'G')}startBattle(g,g.nextBattle);break;
+ case 'start':if(g.phase!=='inherit'||g.carry.length>inheritance(g)||g.gold<carryPrice(g))return old;if(g.carry.length){const fee=carryPrice(g);g.gold-=fee;log(g,'継承 '+g.carry.length+'枚：−'+fee+'G')}startBattle(g,g.nextBattle);break;
  case 'leaveShop':if(g.phase!=='shop')return old;chooseRoute(g);break;
  case 'relic':{
   if(g.phase!=='shop'||!g.shopRelics.some(id=>id===a.id)||has(g,a.id))return old;

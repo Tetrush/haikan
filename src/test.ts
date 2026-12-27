@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {RULES as C, BOSS_RELICS, TOTAL_STAGES} from './config.ts';
 import { score, nextDora, type Tile } from './scoring.ts';
-import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, kanKinds, floorOf, battleOf, isBoss, rerollPrice, carryPrice, offered, needsCarryConfirmation, type Game } from './game.ts';
+import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, kanKinds, floorOf, battleOf, isBoss, rerollPrice, carryPrice, carrySurcharge, migrateInheritance, offered, needsCarryConfirmation, type Game } from './game.ts';
 const tiles=(k:number[])=>k.map((kind,id)=>({id,kind}));
 const hand=tiles([1,2,3,4,5,6,10,11,12,23,24,25,13,13]);
 const h=score(hand,[],[],25);assert(h.complete);assert(h.yaku.includes('平和'));assert(h.yaku.includes('断么九'));assert.equal(h.points,2600);
@@ -33,7 +33,7 @@ for(let seed=1;seed<=12;seed++){
     let best=g.player[0],v=-1;for(const t of g.player){const q=reduce(g,{type:'discard',id:t.id});if(q===g)continue;const sc=playerScore(q).total;if(sc>v){v=sc;best=t}}g=reduce(g,{type:'discard',id:best.id});
   }else if(g.phase==='ready'){g=reduce(g,{type:'end'})}
   else if(g.phase==='route'){
-    if(g.inherit<6&&g.gold>=4)g=reduce(g,{type:'level',which:'inherit'});
+    if(g.inherit<5&&g.gold>=4)g=reduce(g,{type:'level',which:'inherit'});
     if(g.vision<2&&g.gold>=4)g=reduce(g,{type:'level',which:'vision'});
     g=reduce(g,{type:'route',event:g.hp<70&&g.route.includes('heal')?'heal':g.route.includes('shop')?'shop':g.route.includes('heal')?'heal':g.route.includes('normal')?'normal':g.route[0]});
   }else if(g.phase==='shop'){
@@ -42,7 +42,7 @@ for(let seed=1;seed<=12;seed++){
     g=reduce(g,{type:'leaveShop'});
   }else if(g.phase==='inherit'){
     if(isBoss(g)){assert.equal(g.route.length,0);assert.equal(g.nextBattle,'normal');}
-    if(g.inherit<6&&g.gold>=4)g=reduce(g,{type:'level',which:'inherit'});
+    if(g.inherit<5&&g.gold>=4)g=reduce(g,{type:'level',which:'inherit'});
     const quality=(t:Tile)=>g.player.filter(x=>x.id!==t.id).reduce((v,x)=>v+(x.kind===t.kind?8:t.kind<27&&Math.floor(x.kind/9)===Math.floor(t.kind/9)?Math.max(0,3-Math.abs(x.kind-t.kind)):0),0);
     const preview=g.forecast.map(t=>t.id);for(const t of [...g.player].sort((a,b)=>quality(b)-quality(a)) .slice(0,Array.from({length:inheritance(g)+1},(_,n)=>n).filter(n=>carryPrice(g,n)<=g.gold).at(-1)))g=reduce(g,{type:'carry',id:t.id});
     assert.deepEqual(g.forecast.map(t=>t.id),preview);
@@ -84,7 +84,7 @@ const unoffered=BOSS_RELICS.find(x=>!q.bossOffers.includes(x.id))!.id;assert.equ
 q=winning(12,100);q.relics.push(choice);q=reduce(q,{type:'end'});assert.equal(q.hp,100);assert(!q.bossOffers.includes(choice));assert.equal(q.bossHeal,0);
 q=winning(TOTAL_STAGES,1);q=reduce(q,{type:'end'});assert.equal(q.phase,'bossReward');assert.equal(q.hp,51);q=reduce(q,{type:'ackResult'});q=reduce(q,{type:'bossRelic',id:q.bossOffers[0]});assert.equal(q.phase,'won');
 q=fixture(kinds,[0,8,33]);q.relics.push('boss-draw','boss-reroll','boss-offers');q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.draws,2);assert.equal(offered(q),5);assert.equal(q.offers.length,5);assert.equal(q.freeRerolls,1);q.gold=0;assert.equal(rerollPrice(q),0);q=reduce(q,{type:'reroll'});assert.equal(q.freeRerolls,0);assert.equal(q.gold,0);assert.equal(reduce(q,{type:'reroll'}),q);q=reduce(q,{type:'skip'});assert.equal(q.draws,1);assert.equal(q.freeRerolls,0);q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.freeRerolls,1);check(q);
-q=fixture(kinds,[0,8,33]);q.inherit=9;q.relics.push('legacy','boss-carry');assert.equal(inheritance(q),13);const normal=playerScore(q).total;q.relics.push('boss-score');assert.equal(playerScore(q).total,Math.floor(normal*1.3));
+q=fixture(kinds,[0,8,33]);q.inherit=5;q.relics.push('legacy','boss-carry');assert.equal(inheritance(q),10);const normal=playerScore(q).total;q.relics.push('boss-score');assert.equal(playerScore(q).total,Math.floor(normal*1.3));
 q=winning(4,50);q.relics.push('boss-leech');q=reduce(q,{type:'end'});assert.equal(q.hp,51,'overkill should not heal more than actual HP removed');assert.equal(q.result?.leech,1);
 // Empty carry is legal, but UI asks for confirmation when a usable slot exists.
 q=newGame(123);q.phase='inherit';q.inherit=0;assert(!needsCarryConfirmation(q));q.inherit=1;assert(needsCarryConfirmation(q));q.carry=[q.player[0].id];assert(!needsCarryConfirmation(q));q.carry=[];q.resultPending=true;assert(!needsCarryConfirmation(q));q.resultPending=false;q.phase='route';assert(!needsCarryConfirmation(q));q.phase='inherit';q.inherit=0;q.relics.push('boss-carry');assert(needsCarryConfirmation(q));
@@ -99,8 +99,8 @@ q=reduce(q,{type:'choose',id:q.offers[0].id});q=reduce(q,{type:'end'});assert.eq
 q.relics.push('boss-ancestor','boss-reroll');q.freeRerolls=1;assert.equal(rerollPrice(q),0);
 q=reduce(q,{type:'reroll'});assert.equal(rerollPrice(q),4);
 q=reduce(q,{type:'reroll'});assert.equal(rerollPrice(q),5);
-assert.equal(carryPrice(q,2),0);assert.equal(carryPrice(q,5),6);assert.equal(carryPrice(q,10),36);
-q.relics.push('boss-carry');assert.equal(carryPrice(q,10),36,'boss-carry increases capacity but does not discount');q.relics.push('bag');assert.equal(carryPrice(q,10),29);
+assert.equal(carryPrice(q,2),0);assert.equal(carryPrice(q,5),6);assert.equal(carryPrice(q,10),81);
+q.relics.push('boss-carry');assert.equal(carryPrice(q,10),81,'boss-carry increases capacity but does not discount');q.relics.push('bag');assert.equal(carryPrice(q,10),65);
 q=winning(5);q=reduce(q,{type:'end'});q=reduce(q,{type:'ackResult'});q.inherit=5;q.gold=14;for(const t of q.player.slice(0,5))q=reduce(q,{type:'carry',id:t.id});assert.equal(carryPrice(q),15);assert.equal(reduce(q,{type:'start'}),q);q.gold=15;q=reduce(q,{type:'start'});assert.equal(q.gold,0);check(q);
 q=winning(1,50);q.relics.push('wallet','restraint','hourglass');q=reduce(q,{type:'end'});assert.equal(q.result?.early,27);assert((q.result?.gold??0)>=12);
 q=fixture(kinds,[0,8,33]);q.relics.push('first-win');q.hp=50;q=reduce(q,{type:'skip'});assert.equal(q.hp,55);q=reduce(q,{type:'end'});q=reduce(q,{type:'skip'});assert.equal(q.hp,55);
@@ -131,3 +131,23 @@ q.freeRerolls=1;const freeDiscard=q.offers[0].id,freeGold=q.gold;q=reduce(q,{typ
 q=newGame(551);q.gold=100;q.river=q.wall;q.wall=[];q.relics.push('lens');q.offers.push(q.river.pop()!,q.river.pop()!);
 const riverCount=q.river.length;q=reduce(q,{type:'reroll'});assert.equal(q.river.length,riverCount+1);assert.equal(q.wall.length,0);assert.equal(q.offers.length,4);check(q);
 console.log('v0.5.1 physical reroll and wall regeneration assertions passed.');
+
+// v0.5.2: cap, progressive premium, discount ordering, save migration.
+q=newGame(501);q.gold=200;q.inherit=5;
+assert.equal(inheritance(q),5);assert.equal(reduce(q,{type:'level',which:'inherit'}),q);
+assert.deepEqual(Array.from({length:11},(_,n)=>carryPrice(q,n)),[0,1,3,6,10,15,40,52,66,82,100]);
+assert.equal(carrySurcharge(6),19);assert.equal(carrySurcharge(10),45);
+q.relics=['legacy'];assert.equal(inheritance(q),7);
+q.relics=['boss-carry'];assert.equal(inheritance(q),8);
+q.relics=['legacy','boss-carry'];assert.equal(inheritance(q),10);
+q.relics.push('boss-ancestor');
+assert.deepEqual(Array.from({length:11},(_,n)=>carryPrice(q,n)),[0,0,0,1,3,6,29,39,51,65,81]);
+q.relics.push('bag');assert.equal(carryPrice(q,6),24);assert.equal(carryPrice(q,9),52);assert.equal(carryPrice(q,10),65);
+q=winning(5);q=reduce(q,{type:'end'});q=reduce(q,{type:'ackResult'});q.inherit=5;q.relics=['legacy'];q.gold=39;
+for(const t of q.player.slice(0,6))q=reduce(q,{type:'carry',id:t.id});
+assert.equal(carryPrice(q),40);assert.equal(reduce(q,{type:'start'}),q);q.gold=40;q=reduce(q,{type:'start'});assert.equal(q.gold,0);check(q);
+q=newGame(502);q.inherit=9;q.gold=10;q.carry=q.player.slice(0,9).map(t=>t.id);q.phase='inherit';
+assert.equal(reduce(q,{type:'start'}),q,'over-cap start rejected');
+const migrated=migrateInheritance(q);assert.equal(migrated.inherit,5);assert.equal(migrated.gold,154);assert.equal(migrated.carry.length,5);assert.equal(q.inherit,9);assert.equal(migrateInheritance(migrated),migrated);
+q.relics=['legacy','boss-carry'];assert.equal(migrateInheritance(q).carry.length,9);
+console.log('v0.5.2 inheritance cap, pricing, discounts and migration assertions passed.');
