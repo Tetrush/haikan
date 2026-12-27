@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {RULES as C, BOSS_RELICS, TOTAL_STAGES} from './config.ts';
 import { score, nextDora, type Tile } from './scoring.ts';
-import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, kanKinds, floorOf, battleOf, isBoss, rerollPrice, offered, needsCarryConfirmation, type Game } from './game.ts';
+import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, kanKinds, floorOf, battleOf, isBoss, rerollPrice, carryPrice, offered, needsCarryConfirmation, type Game } from './game.ts';
 const tiles=(k:number[])=>k.map((kind,id)=>({id,kind}));
 const hand=tiles([1,2,3,4,5,6,10,11,12,23,24,25,13,13]);
 const h=score(hand,[],[],25);assert(h.complete);assert(h.yaku.includes('平和'));assert(h.yaku.includes('断么九'));assert.equal(h.points,2600);
@@ -44,7 +44,7 @@ for(let seed=1;seed<=12;seed++){
     if(isBoss(g)){assert.equal(g.route.length,0);assert.equal(g.nextBattle,'normal');}
     if(g.inherit<6&&g.gold>=4)g=reduce(g,{type:'level',which:'inherit'});
     const quality=(t:Tile)=>g.player.filter(x=>x.id!==t.id).reduce((v,x)=>v+(x.kind===t.kind?8:t.kind<27&&Math.floor(x.kind/9)===Math.floor(t.kind/9)?Math.max(0,3-Math.abs(x.kind-t.kind)):0),0);
-    const preview=g.forecast.map(t=>t.id);for(const t of [...g.player].sort((a,b)=>quality(b)-quality(a)).slice(0,inheritance(g)))g=reduce(g,{type:'carry',id:t.id});
+    const preview=g.forecast.map(t=>t.id);for(const t of [...g.player].sort((a,b)=>quality(b)-quality(a)) .slice(0,Array.from({length:inheritance(g)+1},(_,n)=>n).filter(n=>carryPrice(g,n)<=g.gold).at(-1)))g=reduce(g,{type:'carry',id:t.id});
     assert.deepEqual(g.forecast.map(t=>t.id),preview);
     const chosen=g.carry.slice(),expected=g.forecast.slice(0,13-chosen.length).map(t=>t.id);
     g=reduce(g,{type:'start'});assert(chosen.every(id=>g.player.some(t=>t.id===id)));assert(expected.every(id=>g.player.some(t=>t.id===id)));assert.equal(g.player.length,13);
@@ -83,11 +83,29 @@ q=winning(6);const poolSize=wholePool(q).length;q=reduce(q,{type:'end'});assert(
 const unoffered=BOSS_RELICS.find(x=>!q.bossOffers.includes(x.id))!.id;assert.equal(reduce(q,{type:'bossRelic',id:unoffered}),q);q=reduce(q,{type:'bossRelic',id:choice});assert(q.relics.includes(choice));assert.equal(q.stage,7);assert.equal(q.phase,'route');assert.equal(wholePool(q).length,poolSize);assert.equal(q.bossOffers.length,0);assert.equal(reduce(q,{type:'bossRelic',id:choice}),q);check(q);
 q=winning(12,100);q.relics.push(choice);q=reduce(q,{type:'end'});assert.equal(q.hp,100);assert(!q.bossOffers.includes(choice));assert.equal(q.bossHeal,0);
 q=winning(TOTAL_STAGES,1);q=reduce(q,{type:'end'});assert.equal(q.phase,'bossReward');assert.equal(q.hp,51);q=reduce(q,{type:'ackResult'});q=reduce(q,{type:'bossRelic',id:q.bossOffers[0]});assert.equal(q.phase,'won');
-q=fixture(kinds,[0,8,33]);q.relics.push('boss-draw','boss-reroll','boss-offers');q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.draws,2);assert.equal(offered(q),5);assert.equal(q.offers.length,5);assert.equal(q.freeRerolls,2);q.gold=0;assert.equal(rerollPrice(q),0);q=reduce(q,{type:'reroll'});assert.equal(q.freeRerolls,1);q=reduce(q,{type:'reroll'});assert.equal(q.freeRerolls,0);assert.equal(q.gold,0);assert.equal(reduce(q,{type:'reroll'}),q);q=reduce(q,{type:'skip'});assert.equal(q.draws,1);assert.equal(q.freeRerolls,0);q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.freeRerolls,2);check(q);
-q=fixture(kinds,[0,8,33]);q.inherit=9;q.relics.push('legacy','boss-carry');assert.equal(inheritance(q),13);const normal=playerScore(q).total;q.relics.push('boss-score');assert.equal(playerScore(q).total,Math.floor(normal*1.5));
+q=fixture(kinds,[0,8,33]);q.relics.push('boss-draw','boss-reroll','boss-offers');q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.draws,2);assert.equal(offered(q),5);assert.equal(q.offers.length,5);assert.equal(q.freeRerolls,1);q.gold=0;assert.equal(rerollPrice(q),0);q=reduce(q,{type:'reroll'});assert.equal(q.freeRerolls,0);assert.equal(q.gold,0);assert.equal(reduce(q,{type:'reroll'}),q);q=reduce(q,{type:'skip'});assert.equal(q.draws,1);assert.equal(q.freeRerolls,0);q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.freeRerolls,1);check(q);
+q=fixture(kinds,[0,8,33]);q.inherit=9;q.relics.push('legacy','boss-carry');assert.equal(inheritance(q),13);const normal=playerScore(q).total;q.relics.push('boss-score');assert.equal(playerScore(q).total,Math.floor(normal*1.3));
 q=winning(4,50);q.relics.push('boss-leech');q=reduce(q,{type:'end'});assert.equal(q.hp,51,'overkill should not heal more than actual HP removed');assert.equal(q.result?.leech,1);
 // Empty carry is legal, but UI asks for confirmation when a usable slot exists.
 q=newGame(123);q.phase='inherit';q.inherit=0;assert(!needsCarryConfirmation(q));q.inherit=1;assert(needsCarryConfirmation(q));q.carry=[q.player[0].id];assert(!needsCarryConfirmation(q));q.carry=[];q.resultPending=true;assert(!needsCarryConfirmation(q));q.resultPending=false;q.phase='route';assert(!needsCarryConfirmation(q));q.phase='inherit';q.inherit=0;q.relics.push('boss-carry');assert(needsCarryConfirmation(q));
 // High score differences compound exponentially; retain the current balance rule.
 assert.equal(damage(119000,true),49152);assert.equal(damage(128000,true),196608);
 console.log('All assertions passed.');
+// v0.5 economy and relic interactions
+q=newGame(50);q.gold=100;q.stage=7;assert.equal(rerollPrice(q),3);
+q=reduce(q,{type:'reroll'});assert.equal(q.gold,97);assert.equal(rerollPrice(q),4);
+q=reduce(q,{type:'reroll'});assert.equal(q.gold,93);assert.equal(rerollPrice(q),5);
+q=reduce(q,{type:'choose',id:q.offers[0].id});q=reduce(q,{type:'end'});assert.equal(rerollPrice(q),3);
+q.relics.push('boss-ancestor','boss-reroll');q.freeRerolls=1;assert.equal(rerollPrice(q),0);
+q=reduce(q,{type:'reroll'});assert.equal(rerollPrice(q),4);
+q=reduce(q,{type:'reroll'});assert.equal(rerollPrice(q),5);
+assert.equal(carryPrice(q,2),0);assert.equal(carryPrice(q,5),6);assert.equal(carryPrice(q,10),36);
+q.relics.push('boss-carry');assert.equal(carryPrice(q,10),36,'boss-carry increases capacity but does not discount');q.relics.push('bag');assert.equal(carryPrice(q,10),29);
+q=winning(5);q=reduce(q,{type:'end'});q=reduce(q,{type:'ackResult'});q.inherit=5;q.gold=14;for(const t of q.player.slice(0,5))q=reduce(q,{type:'carry',id:t.id});assert.equal(carryPrice(q),15);assert.equal(reduce(q,{type:'start'}),q);q.gold=15;q=reduce(q,{type:'start'});assert.equal(q.gold,0);check(q);
+q=winning(1,50);q.relics.push('wallet','restraint','hourglass');q=reduce(q,{type:'end'});assert.equal(q.result?.early,27);assert((q.result?.gold??0)>=12);
+q=fixture(kinds,[0,8,33]);q.relics.push('first-win');q.hp=50;q=reduce(q,{type:'skip'});assert.equal(q.hp,55);q=reduce(q,{type:'end'});q=reduce(q,{type:'skip'});assert.equal(q.hp,55);
+q=fixture(kinds,[0,8,33]);const plain=playerScore(q);q.relics.push('boss-blessing');assert.equal(playerScore(q).han,plain.han+2);
+q=winning(4);q.relics.push('boss-blessing');assert.equal(playerScore(q).points,32000);
+q=newGame(43);q.phase='shop';q.gold=100;q.shopRelics=['merchant','vessel','doll'];q=reduce(q,{type:'relic',id:'merchant'});assert.equal(q.gold,80);q=reduce(q,{type:'relic',id:'vessel'});assert.equal(q.gold,60);assert.equal(q.hp,115);
+q=fixture(kinds,[0,8,33]);q.relics.push('boss-opening');q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.draws,3);
+console.log('v0.5 economy/relic assertions passed.');

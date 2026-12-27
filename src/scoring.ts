@@ -38,14 +38,14 @@ function points(h:number,fu:number,yakuman=0){
  if(h>=13){b=8000;limit='数え役満'}else if(h>=11){b=6000;limit='三倍満'}else if(h>=8){b=4000;limit='倍満'}else if(h>=6){b=3000;limit='跳満'}else if(h>=5||raw>=2000){b=2000;limit='満貫'}
  return {points:Math.ceil(b*4/100)*100,limit};
 }
-export function score(hand:Tile[], locked:number[], indicators:Tile[], last?:number):Score{
+export function score(hand:Tile[], locked:number[], indicators:Tile[], last?:number,extraHan=0):Score{
  const c=counts(hand), free=[...c];for(const t of locked)free[t]-=4;
  const base=Math.min(RULES.partialCap,partial(free)+locked.length*210);
  const dora=indicators.reduce((n,t)=>n+c[nextDora(t.kind)],0);
  const hs=hand.map(t=>t.kind), suit=new Set(hs.filter(t=>t<27).map(t=>Math.floor(t/9))), hasHonor=hs.some(honor);
  let best:Score={total:base,base,points:0,han:0,fu:0,dora,yaku:[],complete:false,limit:'',bonus:0};
  if(hand.length-locked.length!==14)return best;
- const accept=(yaku:string[],han:number,fu:number,yak=0)=>{const p=points(han+dora,fu,yak);const total=base+p.points;if(total>best.total)best={total,base,points:p.points,han:yak?0:han+dora,fu:yak?0:fu,dora,yaku,complete:true,limit:p.limit,bonus:0}};
+ const accept=(yaku:string[],han:number,fu:number,yak=0)=>{const effectiveHan=han+dora+(yak||han+dora>=13?0:extraHan);const p=points(effectiveHan,fu,yak);const total=base+p.points;if(total>best.total)best={total,base,points:p.points,han:yak?0:effectiveHan,fu:yak?0:fu,dora,yaku,complete:true,limit:p.limit,bonus:0}};
  const common=(ys:string[])=>{let h=1;ys.push('門前清自摸和');if(hs.every(t=>!terminal(t))){ys.push('断么九');h++}if(suit.size===1){ys.push(hasHonor?'混一色':'清一色');h+=hasHonor?3:6}if(hs.every(terminal)){ys.push('混老頭');h+=2}return h};
  const special:number[]=[0,8,9,17,18,26,27,28,29,30,31,32,33];
  if(!locked.length&&special.every(t=>c[t]>=1)&&hs.every(terminal)){accept(['国士無双'],0,0,1);return best}
