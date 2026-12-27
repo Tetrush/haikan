@@ -5,7 +5,7 @@ export const RULES = {
   initialDora: 1, maxKan: 4, maxDora: 8, partialCap: 900,
   inheritCosts: [4,6,8,12,16,22,30,40,52],
   visionCosts: [2,3,4,6,8,11,15,20,26,32,38,44,50],
-  heal: 30, stages: 6, enrage: 1000, maxTurn: 60,
+  heal: 30, stages: 6, floors: 3, bossHeal: 0.5, bossChoices: 3, bossExtraDraw: 1, bossCarry: 3, bossCarryCap: 13, bossLeech: 0.3, bossFreeRerolls: 2, bossExtraOffers: 2, bossScore: 1.5, floorHpStep: 0.25, floorRewardStep: 0.15, enrage: 1000, maxTurn: 60,
   eliteHealthMultiplier: 1.5, eliteReward: 7, eliteTargetExtra: 3, eliteScore: 500,
   redBonus: 500, goldBonus: 1, jadeBonus: 1, tempoBonus: 1500, tempoTurns: 6, dragonMultiplier: 1.25, guardMultiplier: 0.75,
   upgradePrice: 7, addPrice: 5, removePrice: 5, poolEditIncrease: 1,
@@ -22,7 +22,19 @@ export const RELICS = [
  {id:'oracle',name:'水晶の鏡',desc:'配牌公開 +3枚',price:10},
  {id:'dragon',name:'龍紋',desc:'和了形スコア +25%',price:16},
 ] as const;
-export type RelicId = typeof RELICS[number]['id'];
+export const BOSS_RELICS = [
+ {id:'boss-draw',name:'天巡の輪',desc:'毎ターンのツモ回数 +1（和了崩しの追加ツモにも加算）',icon:'巡'},
+ {id:'boss-carry',name:'万世の牌箱',desc:'継承枠 +3、継承上限を13枚に拡張',icon:'継'},
+ {id:'boss-leech',name:'血玉の盃',desc:'敵に実際に与えたHPダメージの30%を回復（切り上げ）',icon:'命'},
+ {id:'boss-reroll',name:'無限の賽',desc:'毎ターン最初の2回のリロールが無料',icon:'転'},
+ {id:'boss-offers',name:'星読みの鏡',desc:'毎回のツモ候補 +2枚',icon:'眼'},
+ {id:'boss-score',name:'天龍の紋章',desc:'和了形スコア +50%（他の倍率と乗算）',icon:'龍'},
+] as const;
+export type NormalRelicId = typeof RELICS[number]['id'];
+export type BossRelicId = typeof BOSS_RELICS[number]['id'];
+export type RelicId = NormalRelicId | BossRelicId;
+export const ALL_RELICS = [...RELICS,...BOSS_RELICS];
+export const TOTAL_STAGES = RULES.stages * RULES.floors;
 export const ENEMIES = [
  {name:'旅の雀士',title:'速攻型',suit:-1,hp:6,target:21,reward:8,draws:1,seed:1,offers:2},
  {name:'石門の番人',title:'刻子型',suit:-1,hp:8,target:24,reward:9,draws:1,seed:2,offers:2},

@@ -1,13 +1,13 @@
-import { RULES as C, RELICS, ENEMIES, type RelicId } from './config.ts';
+import { RULES as C, RELICS, BOSS_RELICS, TOTAL_STAGES, ENEMIES, type RelicId, type NormalRelicId, type BossRelicId } from './config.ts';
 import { type Tile, type Score, score, tileName, counts, partial } from './scoring.ts';
 export type Event = 'normal'|'elite'|'heal'|'shop';
-export type Phase = 'draw'|'discard'|'ready'|'route'|'shop'|'inherit'|'won'|'lost';
-export type Result = {turn:number;player:number;npc:number;damage:number;winner:'player'|'npc'|'draw';gold:number;early:number; reward?:number; stage?:number; enemyName?:string; playerBefore?:number; playerAfter?:number; npcBefore?:number; npcAfter?:number; defeated?:boolean};
+export type Phase = 'draw'|'discard'|'ready'|'route'|'shop'|'inherit'|'bossReward'|'won'|'lost';
+export type Result = {turn:number;player:number;npc:number;damage:number;winner:'player'|'npc'|'draw';gold:number;early:number; reward?:number; stage?:number; enemyName?:string; playerBefore?:number; playerAfter?:number; npcBefore?:number; npcAfter?:number; defeated?:boolean; bossHeal?:number; leech?:number};
 export type Game = {
  seed:number; nextId:number; stage:number; turn:number; hp:number; gold:number; inherit:number; vision:number; relics:RelicId[];
  wall:Tile[]; river:Tile[]; player:Tile[]; npc:Tile[]; offers:Tile[]; dora:Tile[]; forecast:Tile[]; carry:number[];
  kan:number[]; last?:number; npcLast?:number; phase:Phase; draws:number; npcHP:number; npcMax:number; elite:boolean;
- route:Event[]; nextBattle:'normal'|'elite'; supportUsed:boolean; shopRelics:RelicId[]; log:string[]; result?:Result; peak:number; totalTurns:number; notice:string; shopBought:string[]; resultPending?:boolean; turnHadComplete?:boolean; npcBroken?:boolean; bonusTurn?:boolean; poolEdits?:number;
+ route:Event[]; nextBattle:'normal'|'elite'; supportUsed:boolean; shopRelics:NormalRelicId[]; log:string[]; result?:Result; peak:number; totalTurns:number; notice:string; shopBought:string[]; resultPending?:boolean; turnHadComplete?:boolean; npcBroken?:boolean; bonusTurn?:boolean; poolEdits?:number; bossOffers:BossRelicId[]; freeRerolls:number; bossHeal:number;
 };
 const log=(g:Game,s:string)=>{g.log.unshift(s);g.log=g.log.slice(0,24);g.notice=s};
 function rnd(g:Game){g.seed=(Math.imul(g.seed,1664525)+1013904223)>>>0;return g.seed/4294967296}
@@ -16,10 +16,19 @@ function take(g:Game):Tile|undefined{if(!g.wall.length&&g.river.length){g.wall=s
 function takeN(g:Game,n:number){const a:Tile[]=[];for(let i=0;i<n;i++){const t=take(g);if(t)a.push(t);else break}return a}
 function returnWall(g:Game,a:Tile[]){g.wall.push(...a);shuffle(g,g.wall)}
 export const has=(g:Game,id:RelicId)=>g.relics.includes(id);
-export const enemy=(g:Game)=>ENEMIES[Math.min(g.stage-1,ENEMIES.length-1)];
-export const inheritance=(g:Game)=>Math.min(12,g.inherit+(has(g,'legacy')?2:0));
+export const floorOf=(stage:number)=>Math.floor((stage-1)/C.stages)+1;
+export const battleOf=(stage:number)=>(stage-1)%C.stages+1;
+export const isBoss=(g:Game)=>battleOf(g.stage)===C.stages;
+export const enemy=(g:Game)=>{
+ const f=floorOf(g.stage),e=ENEMIES[battleOf(g.stage)-1];
+ const name=isBoss(g)?(['石塔の守護者','九門の番人','牌環の主'][f-1]??'牌環の主'):e.name;
+ return {...e,name,title:isBoss(g)?'フロアボス':e.title,hp:Math.ceil(e.hp*(1+(f-1)*C.floorHpStep)),reward:Math.ceil(e.reward*(1+(f-1)*C.floorRewardStep))};
+};
+export const inheritance=(g:Game)=>Math.min(has(g,'boss-carry')?C.bossCarryCap:12,g.inherit+(has(g,'legacy')?2:0)+(has(g,'boss-carry')?C.bossCarry:0));
 export const foresight=(g:Game)=>Math.min(13,g.vision+(has(g,'oracle')?3:0));
-export const offered=(g:Game)=>C.offers+(has(g,'lens')?1:0);
+export const offered=(g:Game)=>C.offers+(has(g,'lens')?1:0)+(has(g,'boss-offers')?C.bossExtraOffers:0);
+export const extraDraws=(g:Game)=>has(g,'boss-draw')?C.bossExtraDraw:0;
+export const rerollPrice=(g:Game)=>g.freeRerolls>0?0:C.reroll;
 export const target=(g:Game)=>enemy(g).target+(g.elite?C.eliteTargetExtra:0);
 export const lockedIds=(g:Game)=>new Set(g.kan.flatMap(k=>g.player.filter(t=>t.kind===k).slice(0,4).map(t=>t.id)));
 export function playerScore(g:Game):Score{
@@ -27,6 +36,7 @@ export function playerScore(g:Game):Score{
  let total=s.total+g.player.filter(t=>t.upgrade==='red').length*C.redBonus;
  if(has(g,'tempo')&&g.turn<=C.tempoTurns)total+=C.tempoBonus;
  if(s.complete&&has(g,'dragon'))total=Math.floor(total*C.dragonMultiplier);
+ if(s.complete&&has(g,'boss-score'))total=Math.floor(total*C.bossScore);
  if(!s.complete)total=Math.min(C.partialCap,total);
  return {...s,total,bonus:total-s.total};
 }
@@ -42,7 +52,8 @@ export function winReward(diff:number){return diff<=0?0:C.winGold+Math.floor(dif
 function openOffers(g:Game){g.offers=takeN(g,offered(g));g.phase=g.offers.length?'draw':'ready';if(!g.offers.length)g.draws=0}
 function openTurn(g:Game,broken=false){
  g.bonusTurn=broken;g.turnHadComplete=playerScore(g).complete;
- g.draws=broken?(has(g,'flow')?3:C.drawBonus):1;
+ g.draws=(broken?(has(g,'flow')?3:C.drawBonus):1)+extraDraws(g);
+ g.freeRerolls=has(g,'boss-reroll')?C.bossFreeRerolls:0;
  openOffers(g);
 }
 function npcWeight(g:Game,a:Tile[],last?:number){
@@ -89,14 +100,15 @@ function startBattle(g:Game,kind:'normal'|'elite'){
   g.player=[...keep,...f];g.forecast=[];g.carry=[];
  }else g.player=takeN(g,13);
  g.npc=[];g.kan=[];g.last=undefined;g.npcLast=undefined;g.dora=takeN(g,C.initialDora+(has(g,'fortune')?1:0));
- g.elite=kind==='elite';g.turn=1;g.npcMax=Math.ceil(enemy(g).hp*(g.elite?C.eliteHealthMultiplier:1));g.npcHP=g.npcMax;
+ g.elite=kind==='elite'&&!isBoss(g);g.turn=1;g.npcMax=Math.ceil(enemy(g).hp*(g.elite?C.eliteHealthMultiplier:1));g.npcHP=g.npcMax;
  g.supportUsed=false;g.route=[];g.result=undefined;g.resultPending=false;g.npcBroken=false;g.shopBought=[];npcDeal(g);log(g,enemy(g).name+'との対局開始');openTurn(g);
 }
 export function newGame(seed=(Date.now()>>>0)):Game{
- const g:Game={seed,nextId:136,stage:1,turn:1,hp:C.life,gold:C.initialGold,inherit:0,vision:0,relics:[],wall:Array.from({length:136},(_,id)=>({id,kind:Math.floor(id/4)})),river:[],player:[],npc:[],offers:[],dora:[],forecast:[],carry:[],kan:[],phase:'ready',draws:0,npcHP:0,npcMax:0,elite:false,route:[],nextBattle:'normal',supportUsed:false,shopRelics:[],log:[],peak:0,totalTurns:0,notice:'',shopBought:[],poolEdits:0};
+ const g:Game={seed,nextId:136,stage:1,turn:1,hp:C.life,gold:C.initialGold,inherit:0,vision:0,relics:[],wall:Array.from({length:136},(_,id)=>({id,kind:Math.floor(id/4)})),river:[],player:[],npc:[],offers:[],dora:[],forecast:[],carry:[],kan:[],phase:'ready',draws:0,npcHP:0,npcMax:0,elite:false,route:[],nextBattle:'normal',supportUsed:false,shopRelics:[],log:[],peak:0,totalTurns:0,notice:'',shopBought:[],poolEdits:0,bossOffers:[],freeRerolls:0,bossHeal:0};
  shuffle(g,g.wall);startBattle(g,'normal');return g;
 }
 function chooseRoute(g:Game){
+ if(isBoss(g)){g.route=[];g.nextBattle='normal';g.phase='inherit';return}
  g.route=g.supportUsed?['normal','elite']:shuffle<Event>(g,['normal','elite','heal','shop']).slice(0,2);
  g.phase='route';
 }
@@ -106,7 +118,16 @@ function finishBattle(g:Game){
  if(g.result){g.result.early=early;g.result.reward=reward;g.result.defeated=true;}
  log(g,'撃破！ 基本報酬 +'+reward+'G／早期撃破 +'+early+'G');
  if(g.elite){const available=RELICS.filter(r=>!has(g,r.id));if(available.length){const r=available[Math.floor(rnd(g)*available.length)];g.relics.push(r.id);log(g,'エリート報酬：'+r.name)}}
- if(g.stage>=C.stages){g.phase='won';return}
+ if(isBoss(g)){
+  const heal=Math.ceil((C.life-g.hp)*C.bossHeal);g.hp+=heal;g.bossHeal=heal;
+  if(g.result){g.result.bossHeal=heal;g.result.playerAfter=g.hp}
+  log(g,'フロアボス撃破！ ライフ +'+heal+' HP');
+  g.bossOffers=shuffle(g,BOSS_RELICS.filter(r=>!has(g,r.id)).map(r=>r.id)).slice(0,C.bossChoices);
+  g.phase='bossReward';g.route=[];return;
+ }
+ advanceBattle(g);
+}
+function advanceBattle(g:Game){
  returnWall(g,[...g.npc,...g.river,...g.dora,...g.offers]);g.npc=[];g.river=[];g.dora=[];g.offers=[];g.kan=[];
  g.forecast=takeN(g,13);g.carry=[];g.stage++;g.supportUsed=false;chooseRoute(g);
 }
@@ -120,15 +141,19 @@ function compare(g:Game){
  if(winner==='npc')g.hp=Math.max(0,g.hp-dmg);
  const income=g.turn<=target(g)?C.income+Math.min(C.interestCap+(has(g,'compound')?2:0),Math.floor(g.gold/C.interestStep)):0;
  const reward=winner==='player'?winReward(diff)+g.player.filter(t=>t.upgrade==='gold').length*C.goldBonus:0;
- if(winner==='player')g.hp=Math.min(C.life,g.hp+g.player.filter(t=>t.upgrade==='jade').length*C.jadeBonus);
- g.gold+=income+reward;g.result={turn:g.turn,player:p,npc:n,damage:dmg,winner,gold:income+reward,early:0,stage:g.stage,enemyName:enemy(g).name,playerBefore,playerAfter:g.hp,npcBefore,npcAfter:g.npcHP};g.resultPending=true;
+ let leech=0;
+ if(winner==='player'){
+  g.hp=Math.min(C.life,g.hp+g.player.filter(t=>t.upgrade==='jade').length*C.jadeBonus);
+  if(has(g,'boss-leech')){leech=Math.min(C.life-g.hp,Math.ceil((npcBefore-g.npcHP)*C.bossLeech));g.hp+=leech;if(leech)log(g,'血玉の盃：ライフ +'+leech+' HP')}
+ }
+ g.gold+=income+reward;g.result={turn:g.turn,player:p,npc:n,damage:dmg,winner,gold:income+reward,early:0,stage:g.stage,enemyName:enemy(g).name,playerBefore,playerAfter:g.hp,npcBefore,npcAfter:g.npcHP,leech};g.resultPending=true;
  log(g,'第'+g.turn+'ターン比較：'+(winner==='player'?'勝利 −'+dmg+' NPC HP':winner==='npc'?'敗北 −'+dmg+' HP':'引き分け')+' / +'+(income+reward)+'G');
  if(g.hp<=0){g.phase='lost';return true}
  if(g.npcHP<=0){finishBattle(g);return true}
  return false;
 }
 export type Action =
- {type:'ackResult'}|{type:'skip'}|{type:'choose';id:number}|{type:'discard';id:number}|{type:'reroll'}|{type:'end'}|{type:'kan';kind:number}|{type:'level';which:'inherit'|'vision'}|
+ {type:'bossRelic';id:BossRelicId}|{type:'ackResult'}|{type:'skip'}|{type:'choose';id:number}|{type:'discard';id:number}|{type:'reroll'}|{type:'end'}|{type:'kan';kind:number}|{type:'level';which:'inherit'|'vision'}|
  {type:'route';event:Event}|{type:'carry';id:number}|{type:'start'}|{type:'leaveShop'}|{type:'relic';id:RelicId}|
  {type:'upgrade';id:number;upgrade:NonNullable<Tile['upgrade']>}|{type:'pool';kind:number;mode:'add'|'remove'};
 export function canSkip(g:Game){return g.phase==='draw'&&g.player.length-g.kan.length===14&&g.offers.length>0&&!g.resultPending}
@@ -139,6 +164,13 @@ export function reduce(old:Game,a:Action):Game{
  const g:Game=structuredClone(old);
  const combat=['draw','discard','ready'].includes(g.phase);
  switch(a.type){
+ case 'bossRelic':{
+  if(g.phase!=='bossReward'||!g.bossOffers.includes(a.id)||has(g,a.id))return old;
+  const r=BOSS_RELICS.find(x=>x.id===a.id);if(!r)return old;
+  g.relics.push(a.id);g.bossOffers=[];log(g,'ボスレリック獲得：'+r.name);
+  if(g.stage>=TOTAL_STAGES){g.phase='won';break}
+  advanceBattle(g);break;
+ }
  case 'ackResult':if(!g.resultPending)return old;g.resultPending=false;break;
  case 'skip':{if(!canSkip(g))return old;const [discard,...rest]=g.offers;g.offers=[];g.river.push(discard);returnWall(g,rest);log(g,'ツモスキップ：'+tileName(discard.kind)+'を河へ');doneDraw(g);break}
  case 'choose':{
@@ -154,7 +186,7 @@ export function reduce(old:Game,a:Action):Game{
   const ext=g as Game & {previousLast?:number;drawnId?:number};if(d.id===ext.drawnId)g.last=ext.previousLast;
   doneDraw(g);break}
  case 'reroll':{
-  if(g.phase!=='draw'||g.gold<C.reroll)return old;g.gold-=C.reroll;
+  if(g.phase!=='draw'||g.gold<rerollPrice(g))return old;const cost=rerollPrice(g);g.gold-=cost;if(cost===0)g.freeRerolls--;
   const prev=g.offers;g.offers=[];g.offers=takeN(g,offered(g));returnWall(g,prev);
   if(g.offers.length<offered(g))g.offers.push(...takeN(g,offered(g)-g.offers.length));break}
  case 'end':{
@@ -173,7 +205,7 @@ export function reduce(old:Game,a:Action):Game{
   const cost=(a.which==='inherit'?C.inheritCosts:C.visionCosts)[g[a.which]];
   if(cost===undefined||g.gold<cost)return old;g.gold-=cost;g[a.which]++;log(g,(a.which==='inherit'?'継承':'先見')+' Lv.'+g[a.which]);break}
  case 'route':{
-  if(g.phase!=='route'||!g.route.includes(a.event))return old;
+  if(g.phase!=='route'||isBoss(g)||!g.route.includes(a.event))return old;
   if(a.event==='heal'){g.hp=Math.min(C.life,g.hp+C.heal);g.supportUsed=true;log(g,'休息：ライフ回復');chooseRoute(g)}
   else if(a.event==='shop'){g.phase='shop';g.supportUsed=true;g.shopRelics=shuffle(g,RELICS.filter(r=>!has(g,r.id)).map(r=>r.id)).slice(0,3);g.shopBought=[]}
   else {g.nextBattle=a.event;g.phase='inherit'}break}
@@ -183,7 +215,7 @@ export function reduce(old:Game,a:Action):Game{
  case 'start':if(g.phase!=='inherit')return old;startBattle(g,g.nextBattle);break;
  case 'leaveShop':if(g.phase!=='shop')return old;chooseRoute(g);break;
  case 'relic':{
-  if(g.phase!=='shop'||!g.shopRelics.includes(a.id)||has(g,a.id))return old;
+  if(g.phase!=='shop'||!g.shopRelics.some(id=>id===a.id)||has(g,a.id))return old;
   const r=RELICS.find(x=>x.id===a.id)!;if(g.gold<r.price)return old;g.gold-=r.price;g.relics.push(r.id);log(g,r.name+'を購入');break}
  case 'upgrade':{
   if(g.phase!=='shop'||g.gold<C.upgradePrice)return old;const t=g.player.find(x=>x.id===a.id);if(!t||t.upgrade)return old;
