@@ -204,9 +204,13 @@ export function reduce(old:Game,a:Action):Game{
   const ext=g as Game & {previousLast?:number;drawnId?:number};if(d.id===ext.drawnId)g.last=ext.previousLast;
   doneDraw(g);break}
  case 'reroll':{
-  if(g.phase!=='draw'||g.gold<rerollPrice(g))return old;const cost=rerollPrice(g);g.gold-=cost;if(cost===0)g.freeRerolls--;else{g.paidRerolls=(g.paidRerolls??0)+1;g.paidSinceCompare=(g.paidSinceCompare??0)+1;}
-  const prev=g.offers;g.offers=[];g.offers=takeN(g,offered(g));returnWall(g,prev);
-  if(g.offers.length<offered(g))g.offers.push(...takeN(g,offered(g)-g.offers.length));break}
+  if(g.phase!=='draw'||!g.offers.length||g.gold<rerollPrice(g))return old;const cost=rerollPrice(g);g.gold-=cost;if(cost===0)g.freeRerolls--;else{g.paidRerolls=(g.paidRerolls??0)+1;g.paidSinceCompare=(g.paidSinceCompare??0)+1;}
+  // A reroll is one actual draw/discard; other candidates were never drawn.
+  // Release unchosen reservations before drawing so the river is only recycled
+  // when the available wall really is exhausted.
+  const [discard,...rest]=g.offers;g.offers=[];g.river.push(discard);returnWall(g,rest);
+  log(g,'リロール：'+tileName(discard.kind)+'をツモ切り（'+cost+'G）');
+  openOffers(g);break}
  case 'end':{
   if(g.phase!=='ready')return old;npcTurn(g);g.peak=Math.max(g.peak,playerScore(g).total);g.totalTurns++;
   if(g.turn%C.compareEvery===0&&compare(g))break;

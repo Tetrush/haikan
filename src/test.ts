@@ -109,3 +109,25 @@ q=winning(4);q.relics.push('boss-blessing');assert.equal(playerScore(q).points,3
 q=newGame(43);q.phase='shop';q.gold=100;q.shopRelics=['merchant','vessel','doll'];q=reduce(q,{type:'relic',id:'merchant'});assert.equal(q.gold,80);q=reduce(q,{type:'relic',id:'vessel'});assert.equal(q.gold,60);assert.equal(q.hp,115);
 q=fixture(kinds,[0,8,33]);q.relics.push('boss-opening');q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.draws,3);
 console.log('v0.5 economy/relic assertions passed.');
+
+// v0.5.1: every reroll is a physical draw/discard. Reserved unchosen
+// candidates return before any depletion check; the river is never sampled early.
+q=newGame(550);q.gold=100000;const allIds=wholePool(q).map(t=>t.id).sort((a,b)=>a-b);
+const beforeHand=q.player.map(t=>t.id),beforeTurn=q.turn,beforeDraws=q.draws;
+for(let i=0;i<20;i++){
+ const discarded=q.offers[0].id,riverIds=q.river.map(t=>t.id),beforeWall=q.wall.length,beforeGold=q.gold,cost=rerollPrice(q);
+ q=reduce(q,{type:'reroll'});
+ assert.equal(q.gold,beforeGold-cost);assert.equal(q.wall.length,beforeWall-1);
+ assert.deepEqual(q.river.map(t=>t.id),[...riverIds,discarded]);
+ assert(!q.wall.some(t=>t.id===discarded));assert(!q.offers.some(t=>t.id===discarded));
+ assert.deepEqual(q.player.map(t=>t.id),beforeHand);assert.equal(q.turn,beforeTurn);assert.equal(q.draws,beforeDraws);check(q);
+}
+while(q.wall.length>0){q=reduce(q,{type:'reroll'});check(q)}
+const riverBefore=new Set([...q.river,...q.offers].map(t=>t.id));
+q=reduce(q,{type:'reroll'});assert.equal(q.river.length,0);assert(q.wall.length>0);assert(q.log.some(s=>s.includes('山牌枯渇')));
+assert(q.offers.every(t=>riverBefore.has(t.id)));assert.deepEqual(wholePool(q).map(t=>t.id).sort((a,b)=>a-b),allIds);
+q.freeRerolls=1;const freeDiscard=q.offers[0].id,freeGold=q.gold;q=reduce(q,{type:'reroll'});assert.equal(q.gold,freeGold);assert.equal(q.freeRerolls,0);assert(q.river.some(t=>t.id===freeDiscard));check(q);
+// Empty wall with extra unselected offers: return those before recycling.
+q=newGame(551);q.gold=100;q.river=q.wall;q.wall=[];q.relics.push('lens');q.offers.push(q.river.pop()!,q.river.pop()!);
+const riverCount=q.river.length;q=reduce(q,{type:'reroll'});assert.equal(q.river.length,riverCount+1);assert.equal(q.wall.length,0);assert.equal(q.offers.length,4);check(q);
+console.log('v0.5.1 physical reroll and wall regeneration assertions passed.');
