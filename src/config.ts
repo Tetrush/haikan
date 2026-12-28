@@ -1,4 +1,6 @@
 export const RULES = {
+  winGrowth: 1.5, winCap: 3, recoveryCap: 20,
+  npcExtraOffersFloor2: 0, npcExtraDrawsFloor3: 0,
   life: 100, initialGold: 10, reroll: 2, rerollIncrease: 1, offers: 3, compareEvery: 3,
   drawBonus: 2, damageStep: 8000, baseDamage: 2, mismatchDamage: 3, income: 5,
   interestStep: 10, interestCap: 5, winGold: 2, earlyGold: 3,
@@ -33,7 +35,7 @@ export const RELICS = [
  {id:'kan-gold',name:'四季の鈴',desc:'暗槓するたび +3G',price:12,rarity:'コモン',weight:4},
  {id:'dora-score',name:'龍脈',desc:'ドラ1枚につきスコア +500（未完成は900点上限）',price:20,rarity:'アンコモン',weight:2},
  {id:'comeback',name:'逆境の眼',desc:'比較敗北の次ターンはツモ候補 +2枚',price:15,rarity:'アンコモン',weight:2},
- {id:'first-win',name:'癒やしの勾玉',desc:'各戦闘で初めて和了形を作ると5HP回復',price:22,rarity:'アンコモン',weight:2},
+ {id:'first-win',name:'癒やしの勾玉',desc:'各戦闘で初めて和了形を作ると5HP回復（戦闘中回復上限を共有）',price:22,rarity:'アンコモン',weight:2},
  {id:'vessel',name:'生命の器',desc:'最大HPと現在HP +15',price:25,rarity:'アンコモン',weight:2},
  {id:'doll',name:'身代わり人形',desc:'ラン中1回、致死ダメージを受けても1HPで生存',price:35,rarity:'レア',weight:1},
  {id:'resolve',name:'不屈の心',desc:'HP30以下で被ダメージ30%軽減（切り捨て・最低1）',price:18,rarity:'アンコモン',weight:2},
@@ -41,12 +43,12 @@ export const RELICS = [
 export const BOSS_RELICS = [
  {id:'boss-draw',name:'天巡の輪',desc:'毎ターンのツモ回数 +1（和了崩しの追加ツモにも加算）',icon:'巡',weight:1},
  {id:'boss-carry',name:'万世の牌箱',desc:'継承枠 +3（他の継承レリックと加算、最大10枚）',icon:'継',weight:2},
- {id:'boss-leech',name:'血玉の盃',desc:'敵に実際に与えたHPダメージの30%を回復（切り上げ）',icon:'命',weight:2},
+ {id:'boss-leech',name:'血玉の盃',desc:'敵に実際に与えたHPダメージの30%を回復（切り上げ、戦闘中回復上限を共有）',icon:'命',weight:2},
  {id:'boss-reroll',name:'無限の賽',desc:'毎ターン最初の1回のリロールが無料',icon:'転',weight:2},
  {id:'boss-offers',name:'星読みの鏡',desc:'毎回のツモ候補 +2枚',icon:'眼',weight:2},
  {id:'boss-score',name:'天龍の紋章',desc:'和了形スコア +30%（他の倍率と乗算）',icon:'龍',weight:2},
  {id:'boss-ancestor',name:'祖先の牌箱',desc:'最初の継承2枚の基本費用が無料（6枚以上の大口追加料は対象外）。有料リロール基本価格 +1G（継承枠は増えない）',icon:'祖',weight:2},
- {id:'boss-elixir',name:'不老の霊薬',desc:'戦闘開始時10HP回復、基本撃破報酬25%減（切り捨て）',icon:'薬',weight:2},
+ {id:'boss-elixir',name:'不老の霊薬',desc:'戦闘開始時10HP回復（戦闘中回復上限を共有）、基本撃破報酬25%減（切り捨て）',icon:'薬',weight:2},
  {id:'boss-opening',name:'開幕の極意',desc:'各戦闘の最初の3ターンはツモ回数 +2',icon:'開',weight:2},
  {id:'boss-economy',name:'黄金律',desc:'利子上限 +5G、有料リロール基本価格 +1G',icon:'金',weight:2},
  {id:'boss-blessing',name:'龍神の加護',desc:'通常の和了形 +2翻（役満・数え役満を除く）',icon:'神',weight:2},
@@ -64,3 +66,56 @@ export const ENEMIES = [
  {name:'月見の達人',title:'高打点型',suit:1,hp:14,target:33,reward:14,draws:1,seed:5,offers:2},
  {name:'牌環の主',title:'最終ボス',suit:0,hp:16,target:36,reward:20,draws:1,seed:6,offers:3},
 ];
+
+// Prototype tuning: fixed scores are never banked or multiplied.
+// Types differ in when they cash in a complete hand; late floors get explicit traits.
+export const ENEMY_TRAITS = [
+ {bankAt:0, patience:3, fixedFromFloor:4, growthFromFloor:4},
+ {bankAt:3900, patience:6, fixedFromFloor:4, growthFromFloor:3},
+ {bankAt:3900, patience:6, fixedFromFloor:4, growthFromFloor:2},
+ {bankAt:8000, patience:9, fixedFromFloor:4, growthFromFloor:2},
+ {bankAt:8000, patience:9, fixedFromFloor:2, growthFromFloor:4},
+ {bankAt:8000, patience:6, fixedFromFloor:3, growthFromFloor:2},
+];
+export const TRAIT_FIXED = 8000;
+export const TRAIT_GROWTH = 1.1;
+
+// Local balance experiment. Each mode is independently reproducible.
+// Baseline preserves v0.6.0 exactly; traits and HP can be isolated.
+export type BalanceMode = 'baseline'|'traits'|'hp'|'combined'|'strong'|'refined';
+export const BALANCE:{mode:BalanceMode;buyDraw:boolean;buyDrawPrice:number;bossDrawEvery:number;bossBlessingHan:number} = {mode:'combined',buyDraw:false,buyDrawPrice:8,bossDrawEvery:1,bossBlessingHan:2};
+export type EnemyTrait = {
+ label:string; bankAt:number; patience:number; fixed:number; growth:number;
+ extraOffers:number; extraDraws:number; pressure:number; damageFactor:number;
+ rerollTax:number; extraHp:number; bankEachDraw:boolean;
+};
+export const BASE_TRAIT:EnemyTrait={label:'',bankAt:0,patience:3,fixed:0,growth:1,
+ extraOffers:0,extraDraws:0,pressure:0,damageFactor:1,rerollTax:0,extraHp:1,bankEachDraw:false};
+export const PROFILE_TRAITS:ReadonlyArray<ReadonlyArray<Partial<EnemyTrait>>> = [
+ [
+  {label:'速攻型',bankAt:0,patience:3},
+  {label:'刻子型',bankAt:3900,patience:6},
+  {label:'索子特化',bankAt:3900,patience:6},
+  {label:'萬子特化',bankAt:8000,patience:9},
+  {label:'高打点型',bankAt:8000,patience:9},
+  {label:'フロアボス',bankAt:3900,patience:3},
+ ],
+ [
+  {label:'速攻型',bankAt:0,patience:3,extraDraws:1},
+  {label:'防御型',bankAt:3900,patience:3,damageFactor:.7,extraOffers:1},
+  {label:'構築型',bankAt:3900,patience:3,extraOffers:2},
+  {label:'成長・経済圧迫型',bankAt:3900,patience:3,growth:1.1,rerollTax:1,extraOffers:1},
+  {label:'高打点型',bankAt:8000,patience:6,fixed:8000,extraOffers:1},
+  {label:'フロアボス',bankAt:3900,patience:3,growth:1.1,extraDraws:1},
+ ],
+ [
+  {label:'速攻型',bankAt:0,patience:3,extraDraws:1,extraOffers:1},
+  {label:'耐久・防御型',bankAt:3900,patience:3,damageFactor:.7,extraHp:1.25,extraOffers:1},
+  {label:'構築型',bankAt:3900,patience:3,extraOffers:2,extraDraws:1},
+  {label:'長期戦・経済圧迫型',bankAt:3900,patience:3,pressure:1500,rerollTax:1,extraOffers:1},
+  {label:'高打点型',bankAt:8000,patience:6,fixed:8000,extraOffers:1,extraDraws:1},
+  {label:'フロアボス',bankAt:3900,patience:3,fixed:8000,growth:1.1,extraDraws:1,extraOffers:1},
+ ]
+];
+export const FLOOR_HP_FACTORS=[1,1.25,1.5];
+export const BOSS_HP_FACTORS=[1.5,1.5,2];

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import {RULES as C, BOSS_RELICS, TOTAL_STAGES} from './config.ts';
+import {RULES as C, BALANCE, BOSS_RELICS, TOTAL_STAGES} from './config.ts';
 import { score, nextDora, type Tile } from './scoring.ts';
-import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, kanKinds, floorOf, battleOf, isBoss, rerollPrice, carryPrice, carrySurcharge, migrateInheritance, offered, needsCarryConfirmation, type Game } from './game.ts';
+import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, canConfirm, combatScore, enemyTraits, enemy, enemyMaxLife, enemyIncomingDamage, canBuyDraw, healCombat, kanKinds, floorOf, battleOf, isBoss, rerollPrice, carryPrice, carrySurcharge, migrateInheritance, offered, needsCarryConfirmation, type Game } from './game.ts';
+BALANCE.mode='baseline';
 const tiles=(k:number[])=>k.map((kind,id)=>({id,kind}));
 const hand=tiles([1,2,3,4,5,6,10,11,12,23,24,25,13,13]);
 const h=score(hand,[],[],25);assert(h.complete);assert(h.yaku.includes('平和'));assert(h.yaku.includes('断么九'));assert.equal(h.points,2600);
@@ -110,27 +111,23 @@ q=newGame(43);q.phase='shop';q.gold=100;q.shopRelics=['merchant','vessel','doll'
 q=fixture(kinds,[0,8,33]);q.relics.push('boss-opening');q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.draws,3);
 console.log('v0.5 economy/relic assertions passed.');
 
-// v0.5.1: every reroll is a physical draw/discard. Reserved unchosen
-// candidates return before any depletion check; the river is never sampled early.
+// All unselected offers are placed in the river; only recycle on depletion.
 q=newGame(550);q.gold=100000;const allIds=wholePool(q).map(t=>t.id).sort((a,b)=>a-b);
 const beforeHand=q.player.map(t=>t.id),beforeTurn=q.turn,beforeDraws=q.draws;
-for(let i=0;i<20;i++){
- const discarded=q.offers[0].id,riverIds=q.river.map(t=>t.id),beforeWall=q.wall.length,beforeGold=q.gold,cost=rerollPrice(q);
+while(q.wall.length>=q.offers.length){
+ const ids=q.offers.map(t=>t.id),riverIds=q.river.map(t=>t.id),beforeWall=q.wall.length,beforeGold=q.gold,cost=rerollPrice(q);
  q=reduce(q,{type:'reroll'});
- assert.equal(q.gold,beforeGold-cost);assert.equal(q.wall.length,beforeWall-1);
- assert.deepEqual(q.river.map(t=>t.id),[...riverIds,discarded]);
- assert(!q.wall.some(t=>t.id===discarded));assert(!q.offers.some(t=>t.id===discarded));
+ assert.equal(q.gold,beforeGold-cost);assert.equal(q.wall.length,beforeWall-ids.length);
+ assert.deepEqual(q.river.map(t=>t.id),[...riverIds,...ids]);
+ assert(ids.every(id=>!q.wall.some(t=>t.id===id)&&!q.offers.some(t=>t.id===id)));
  assert.deepEqual(q.player.map(t=>t.id),beforeHand);assert.equal(q.turn,beforeTurn);assert.equal(q.draws,beforeDraws);check(q);
 }
-while(q.wall.length>0){q=reduce(q,{type:'reroll'});check(q)}
-const riverBefore=new Set([...q.river,...q.offers].map(t=>t.id));
+const riverBefore=new Set([...q.river,...q.offers,...q.wall].map(t=>t.id));
 q=reduce(q,{type:'reroll'});assert.equal(q.river.length,0);assert(q.wall.length>0);assert(q.log.some(s=>s.includes('山牌枯渇')));
 assert(q.offers.every(t=>riverBefore.has(t.id)));assert.deepEqual(wholePool(q).map(t=>t.id).sort((a,b)=>a-b),allIds);
-q.freeRerolls=1;const freeDiscard=q.offers[0].id,freeGold=q.gold;q=reduce(q,{type:'reroll'});assert.equal(q.gold,freeGold);assert.equal(q.freeRerolls,0);assert(q.river.some(t=>t.id===freeDiscard));check(q);
-// Empty wall with extra unselected offers: return those before recycling.
-q=newGame(551);q.gold=100;q.river=q.wall;q.wall=[];q.relics.push('lens');q.offers.push(q.river.pop()!,q.river.pop()!);
-const riverCount=q.river.length;q=reduce(q,{type:'reroll'});assert.equal(q.river.length,riverCount+1);assert.equal(q.wall.length,0);assert.equal(q.offers.length,4);check(q);
-console.log('v0.5.1 physical reroll and wall regeneration assertions passed.');
+q.freeRerolls=1;const freeDiscard=q.offers.map(t=>t.id),freeGold=q.gold;q=reduce(q,{type:'reroll'});assert.equal(q.gold,freeGold);assert.equal(q.freeRerolls,0);assert(freeDiscard.every(id=>q.river.some(t=>t.id===id)));check(q);
+q=newGame(551);q.gold=100;q.river=q.wall;q.wall=[];q=reduce(q,{type:'reroll'});assert.equal(q.river.length,0);assert(q.wall.length>0);check(q);
+console.log('v0.6 all candidates and regeneration assertions passed.');
 
 // v0.5.2: cap, progressive premium, discount ordering, save migration.
 q=newGame(501);q.gold=200;q.inherit=5;
@@ -151,3 +148,49 @@ assert.equal(reduce(q,{type:'start'}),q,'over-cap start rejected');
 const migrated=migrateInheritance(q);assert.equal(migrated.inherit,5);assert.equal(migrated.gold,154);assert.equal(migrated.carry.length,5);assert.equal(q.inherit,9);assert.equal(migrateInheritance(migrated),migrated);
 q.relics=['legacy','boss-carry'];assert.equal(migrateInheritance(q).carry.length,9);
 console.log('v0.5.2 inheritance cap, pricing, discounts and migration assertions passed.');
+
+// v0.6 confirmation, independent break, score, invariants and shared recovery.
+q=fixture(kinds,[0,8,33]);const raw=playerScore(q).total,oldTiles=[...q.player,...q.offers].map(t=>t.id),oldGold=q.gold;
+assert(canConfirm(q));q=reduce(q,{type:'confirmWin'});assert.equal(q.playerBank,raw);assert.equal(q.playerMultiplier,1.5);assert.equal(q.playerWins,1);assert.equal(q.gold,oldGold);assert.equal(q.turn,1);assert.equal(q.draws,1);assert.equal(q.player.length,14);assert(oldTiles.every(id=>q.river.some(t=>t.id===id)));assert.equal(q.turnHadComplete,playerScore(q).complete);assert.equal(combatScore(q,'player').total,raw+Math.floor(playerScore(q).total*1.5));check(q);
+q=fixture(kinds,[],'ready');q.playerBank=3000;q.playerMultiplier=3;q.playerWins=3;q=reduce(q,{type:'confirmWin'});assert.equal(q.playerBank,3000+Math.floor(raw*3));assert.equal(q.playerMultiplier,3);assert.equal(q.draws,0);assert.equal(q.phase,'ready');assert(!q.bonusTurn);q=reduce(q,{type:'end'});assert.equal(q.draws,1);
+q=fixture(kinds,[0,8,33]);const skipAll=q.offers.map(t=>t.id);q=reduce(q,{type:'skip'});assert(skipAll.every(id=>q.river.some(t=>t.id===id)));
+q=fixture(kinds,[0,8,33]);const unchosen=q.offers.slice(1).map(t=>t.id);q=reduce(q,{type:'choose',id:q.offers[0].id});assert(unchosen.every(id=>q.river.some(t=>t.id===id)));assert.equal(reduce(q,{type:'confirmWin'}),q);
+q=fixture(kinds,[],'ready');q.turn=3;q.npcHP=100;q.playerMultiplier=1.5;const pBefore=combatScore(q,'player');q=reduce(q,{type:'end'});assert.deepEqual(q.result?.playerParts,pBefore);assert.equal(q.playerBank,0);assert.equal(q.playerMultiplier,1.5);
+q=fixture(kinds,[],'ready');q.stage=11;q.npcBank=1234;q.npcMultiplier=2;assert.equal(enemyTraits(q).fixed,8000);assert.equal(combatScore(q,'npc').fixed,8000);assert.equal(combatScore(q,'npc').total,1234+combatScore(q,'npc').hand+8000);
+q=fixture(kinds,[],'ready');q.hp=50;q.recovered=18;assert.equal(healCombat(q,5),2);assert.equal(q.hp,52);assert.equal(healCombat(q,10),0);q.hp=99;q.recovered=0;assert.equal(healCombat(q,10),1);assert.equal(q.recovered,1);
+// NPC with a guaranteed complete hand; empty choice step is avoided using a real shared pool.
+q=fixture([0,8,9,17,18,26,27,28,29,30,31,32,33,33],[],'ready');
+const available=[...q.npc,...q.wall];q.npc=kinds.map(k=>available.splice(available.findIndex(t=>t.kind===k),1)[0]);q.wall=available;q.npcLast=25;q.stage=1;
+q=reduce(q,{type:'end'});assert.equal(q.npcWins,1);assert(q.npcBank>0);assert.equal(q.npcMultiplier,1.5);assert.equal(q.npc.length,14);check(q);
+q=winning(5);q.playerMultiplier=1.5;q.playerBank=7000;q.playerWins=1;q.recovered=20;q=reduce(q,{type:'end'});q=reduce(q,{type:'ackResult'});q=reduce(q,{type:'start'});assert.equal(q.playerBank,0);assert.equal(q.npcBank,0);assert.equal(q.playerMultiplier,1);assert.equal(q.recovered,0);
+console.log('v0.6 bank, traits, recovery and reset assertions passed.');
+// Confirming a kan hand releases all physical tiles, not only 14 logical tiles.
+q=fixture([31,31,31,31,1,2,3,10,11,12,23,24,25,13,13],[],'ready');q.kan=[31];
+assert(canConfirm(q));const kanIds=q.player.map(t=>t.id),oldDora=q.dora.map(t=>t.id);q=reduce(q,{type:'confirmWin'});
+assert.equal(q.kan.length,0);assert.equal(q.player.length,14);assert(kanIds.every(id=>q.river.some(t=>t.id===id)));assert.deepEqual(q.dora.map(t=>t.id),oldDora);check(q);
+// NPC high score banks without fixed pressure bonus, and growth trait multiplies the rate.
+q=fixture([0,8,9,17,18,26,27,28,29,30,31,32,33,33],[],'ready');q.stage=8;
+const pool2=[...q.npc,...q.wall];q.npc=[0,0,0,1,2,3,4,5,6,7,8,8,8,4].map(k=>pool2.splice(pool2.findIndex(t=>t.kind===k),1)[0]);q.wall=pool2;q.npcLast=4;q.npcMultiplier=1.5;
+assert.equal(enemyTraits(q).growth,1);q.stage=14;assert.equal(enemyTraits(q).growth,1.1);
+q=reduce(q,{type:'end'});assert.equal(q.npcWins,1);assert.equal(q.npcMultiplier,1.5*1.5*1.1);assert(q.npcBank>=12000);check(q);
+q=winning(6,40);q.recovered=20;q.relics.push('boss-leech');q=reduce(q,{type:'end'});assert.equal(q.result?.leech,0);assert.equal(q.result?.bossHeal,30);assert.equal(q.hp,70);
+console.log('v0.6 physical kan release, NPC growth and boss recovery exception passed.');
+
+// New configuration and combat-only effects.
+BALANCE.mode='combined';
+q=newGame(42);q.stage=7;assert.equal(enemy(q).draws,2);assert.equal(enemyMaxLife(q),10);
+q.stage=8;assert.equal(enemyTraits(q).damageFactor,.7);assert.equal(enemyIncomingDamage(q,8),5);assert.equal(enemyIncomingDamage(q,1),1);assert.equal(enemyIncomingDamage(q,0),0);
+q=winning(8);q.npcHP=1000000;const oldNpcHP=q.npcHP;q=reduce(q,{type:'end'});assert.equal(q.result?.winner,'player');assert.equal(oldNpcHP-q.npcHP,q.result?.damage);assert.equal(q.result?.damage,enemyIncomingDamage(q,damage(Math.abs(q.result!.player-q.result!.npc),true)));
+q=newGame(43);q.stage=10;assert.equal(enemyTraits(q).rerollTax,1);q.gold=100;const taxPrice=rerollPrice(q);assert.equal(taxPrice,4);q=reduce(q,{type:'reroll'});assert.equal(q.gold,96);assert.equal(rerollPrice(q),5);q.freeRerolls=1;assert.equal(rerollPrice(q),0);
+q=newGame(44);q.stage=16;q.turn=3;assert.equal(combatScore(q,'npc').fixed,1500);q.turn=9;assert.equal(combatScore(q,'npc').fixed,4500);q.npcMultiplier=3;assert.equal(combatScore(q,'npc').fixed,4500);
+q.stage=17;assert.equal(combatScore(q,'npc').fixed,8000);q.stage=18;assert.equal(enemyMaxLife(q),48);assert.equal(enemyTraits(q).growth,1.1);assert.equal(enemyMaxLife(q,true),48);
+q=newGame(45);q.stage=15;assert.equal(enemy(q).offers,4);assert.equal(enemy(q).draws,2);
+q=newGame(46);q.gold=20;const n=q.draws;assert(!canBuyDraw(q));assert.equal(reduce(q,{type:'buyDraw'}),q);BALANCE.buyDraw=true;assert(canBuyDraw(q));q=reduce(q,{type:'buyDraw'});assert.equal(q.gold,12);assert.equal(q.draws,n+1);assert(!canBuyDraw(q));assert.equal(reduce(q,{type:'buyDraw'}),q);check(q);BALANCE.buyDraw=false;
+console.log('v0.6.1 enemy profile, HP, defense, pressure, tax and optional draw assertions passed.');
+// Profile-specific enemy settlement inside multi-draw turns preserves the physical pool.
+q=fixture([0,8,9,17,18,26,27,28,29,30,31,32,33,33],[],'ready');q.stage=7;
+const pool3=[...q.npc,...q.wall];q.npc=kinds.map(k=>pool3.splice(pool3.findIndex(t=>t.kind===k),1)[0]);q.wall=pool3;q.npcLast=25;
+const ids3=wholePool(q).map(t=>t.id).sort((a,b)=>a-b);
+q=reduce(q,{type:'end'});assert(q.npcWins>=1);assert(q.npcBank>0);assert.equal(q.npcBroken,false);assert.deepEqual(wholePool(q).map(t=>t.id).sort((a,b)=>a-b),ids3);check(q);
+BALANCE.buyDraw=true;q=fixture(kinds,[0,8,33]);q.gold=30;q=reduce(q,{type:'buyDraw'});q=reduce(q,{type:'confirmWin'});assert(q.boughtDraw);assert.equal(q.draws,2);assert(!canBuyDraw(q));assert.equal(q.gold,22);check(q);BALANCE.buyDraw=false;
+console.log('v0.6.1 multi-draw NPC banking and purchase persistence passed.');
