@@ -1,4 +1,4 @@
-import { RULES as C, RELICS, BOSS_RELICS, TOTAL_STAGES, ENEMIES, ENEMY_TRAITS, TRAIT_FIXED, TRAIT_GROWTH, BALANCE, BASE_TRAIT, PROFILE_TRAITS, FLOOR_HP_FACTORS, BOSS_HP_FACTORS, type EnemyTrait, type RelicId, type NormalRelicId, type BossRelicId } from './config.ts';
+import { RULES as C, RELICS, BOSS_RELICS, TOTAL_STAGES, ENDLESS, ENEMIES, ENEMY_TRAITS, TRAIT_FIXED, TRAIT_GROWTH, BALANCE, BASE_TRAIT, PROFILE_TRAITS, FLOOR_HP_FACTORS, BOSS_HP_FACTORS, type EnemyTrait, type RelicId, type NormalRelicId, type BossRelicId } from './config.ts';
 import { type Tile, type Score, score, tileName, counts, partial } from './scoring.ts';
 export type Event = 'normal'|'elite'|'heal'|'shop';
 export type Phase = 'draw'|'discard'|'ready'|'route'|'shop'|'inherit'|'bossReward'|'won'|'lost';
@@ -26,10 +26,13 @@ export const has=(g:Game,id:RelicId)=>g.relics.includes(id);
 export const floorOf=(stage:number)=>Math.floor((stage-1)/C.stages)+1;
 export const battleOf=(stage:number)=>(stage-1)%C.stages+1;
 export const isBoss=(g:Game)=>battleOf(g.stage)===C.stages;
+export const endlessDepth=(g:Game)=>Math.max(0,floorOf(g.stage)-C.floors);
+export const npcWinCap=(g:Game)=>C.winCap+endlessDepth(g)*ENDLESS.winCapPerFloor;
+export const clearedStages=(g:Game)=>g.phase==='won'||g.phase==='bossReward'?g.stage:Math.max(0,g.stage-1);
 export function enemyTraits(g:Game):EnemyTrait{
- const i=battleOf(g.stage)-1,f=floorOf(g.stage),t=ENEMY_TRAITS[i];
+ const i=battleOf(g.stage)-1,f=Math.min(floorOf(g.stage),C.floors),t=ENEMY_TRAITS[i],extra=endlessDepth(g)*ENDLESS.fixedPerFloor;
  const baseline={...BASE_TRAIT,label:ENEMIES[i].title,bankAt:t.bankAt,patience:t.patience,fixed:f>=t.fixedFromFloor?TRAIT_FIXED:0,growth:f>=t.growthFromFloor?TRAIT_GROWTH:1};
- if(BALANCE.mode==='baseline'||BALANCE.mode==='hp')return baseline;
+ if(BALANCE.mode==='baseline'||BALANCE.mode==='hp')return {...baseline,fixed:baseline.fixed+extra};
  const profile={...BASE_TRAIT,...PROFILE_TRAITS[f-1][i],bankEachDraw:f>=2};
  if(BALANCE.mode==='refined'){
   if(f===1&&i===5){profile.bankAt=8000;profile.patience=6}
@@ -41,15 +44,17 @@ export function enemyTraits(g:Game):EnemyTrait{
   profile.extraOffers+=1;
   if(f===3&&i!==1&&i!==3)profile.extraDraws=Math.max(1,profile.extraDraws);
  }
- return profile;
+ return {...profile,fixed:profile.fixed+extra};
 }
 export const enemy=(g:Game)=>{
- const f=floorOf(g.stage),e=ENEMIES[battleOf(g.stage)-1],t=enemyTraits(g);
+ const actualFloor=floorOf(g.stage),f=Math.min(actualFloor,C.floors),e=ENEMIES[battleOf(g.stage)-1],t=enemyTraits(g);
  const name=isBoss(g)?(['石塔の守護者','九門の番人','牌環の主'][f-1]??'牌環の主'):e.name;
  const hpBalance=['hp','combined','strong','refined'].includes(BALANCE.mode);
  // Apply boss factors INSTEAD OF normal floor factors, avoiding double inflation.
  const hpFactor=hpBalance?(isBoss(g)?(BALANCE.mode==='refined'?[1,1.25,2][f-1]:BOSS_HP_FACTORS[f-1]):FLOOR_HP_FACTORS[f-1]):1;
- return {...e,offers:e.offers+t.extraOffers+(f>=2?C.npcExtraOffersFloor2:0),draws:e.draws+t.extraDraws+(f>=3?C.npcExtraDrawsFloor3:0),name,title:isBoss(g)?'フロアボス':t.label,hp:Math.ceil(Math.ceil(e.hp*(1+(f-1)*C.floorHpStep))*hpFactor*t.extraHp),reward:Math.ceil(e.reward*(1+(f-1)*C.floorRewardStep))};
+ const baseHp=Math.ceil(Math.ceil(e.hp*(1+(f-1)*C.floorHpStep))*hpFactor*t.extraHp);
+ const hp=Math.min(ENDLESS.safeMaxHp,Math.ceil(baseHp*ENDLESS.hpGrowth**endlessDepth(g)));
+ return {...e,offers:e.offers+t.extraOffers+(f>=2?C.npcExtraOffersFloor2:0),draws:e.draws+t.extraDraws+(f>=3?C.npcExtraDrawsFloor3:0),name,title:isBoss(g)?'フロアボス':t.label,hp,reward:Math.ceil(e.reward*(1+(actualFloor-1)*C.floorRewardStep))};
 };
 export const enemyMaxLife=(g:Game,elite=g.elite)=>Math.ceil(enemy(g).hp*(elite&&!isBoss(g)?C.eliteHealthMultiplier:1));
 export const enemyIncomingDamage=(g:Game,raw:number)=>raw<=0?0:Math.max(1,Math.floor(raw*enemyTraits(g).damageFactor));
@@ -135,7 +140,7 @@ function maybeConfirmNpc(g:Game){
  const t=enemyTraits(g);
  if(s.total<t.bankAt&&g.turn-g.npcCompleteSince<t.patience)return;
  const points=Math.floor(s.total*g.npcMultiplier);
- g.npcBank+=points;g.npcWins++;g.npcMultiplier=Math.min(C.winCap,g.npcMultiplier*C.winGrowth*t.growth);
+ g.npcBank+=points;g.npcWins++;g.npcMultiplier=Math.min(npcWinCap(g),g.npcMultiplier*C.winGrowth*t.growth);
  g.river.push(...g.npc);g.npc=takeN(g,14);g.npcLast=g.npc.at(-1)?.kind;
  g.npcCompleteSince=undefined;g.npcBroken=false;log(g,enemy(g).name+' 和了確定 +'+points+'点');
 }
@@ -251,7 +256,7 @@ function compare(g:Game){
  return false;
 }
 export type Action =
- {type:'buyDraw'}|{type:'confirmWin'}|{type:'bossRelic';id:BossRelicId}|{type:'ackResult'}|{type:'skip'}|{type:'choose';id:number}|{type:'discard';id:number}|{type:'reroll'}|{type:'end'}|{type:'kan';kind:number}|{type:'level';which:'inherit'|'vision'}|
+ {type:'continueEndless'}|{type:'skipBossReward'}|{type:'buyDraw'}|{type:'confirmWin'}|{type:'bossRelic';id:BossRelicId}|{type:'ackResult'}|{type:'skip'}|{type:'choose';id:number}|{type:'discard';id:number}|{type:'reroll'}|{type:'end'}|{type:'kan';kind:number}|{type:'level';which:'inherit'|'vision'}|
  {type:'route';event:Event}|{type:'carry';id:number}|{type:'start'}|{type:'leaveShop'}|{type:'relic';id:RelicId}|
  {type:'upgrade';id:number;upgrade:NonNullable<Tile['upgrade']>}|{type:'pool';kind:number;mode:'add'|'remove'};
 export const canBuyDraw=(g:Game)=>BALANCE.buyDraw&&!g.resultPending&&g.phase==='draw'&&!g.boughtDraw&&g.gold>=BALANCE.buyDrawPrice;
@@ -269,7 +274,15 @@ export function reduce(old:Game,a:Action):Game{
   if(g.phase!=='bossReward'||!g.bossOffers.includes(a.id)||has(g,a.id))return old;
   const r=BOSS_RELICS.find(x=>x.id===a.id);if(!r)return old;
   grant(g,a.id);g.bossOffers=[];log(g,'ボスレリック獲得：'+r.name);
-  if(g.stage>=TOTAL_STAGES){g.phase='won';break}
+  if(g.stage===TOTAL_STAGES){g.phase='won';break}
+  advanceBattle(g);break;
+ }
+ case 'continueEndless':{
+  if(g.phase!=='won'||g.stage!==TOTAL_STAGES||g.hp<=0)return old;
+  advanceBattle(g);log(g,'エンドレスモード開始：フロア4');break;
+ }
+ case 'skipBossReward':{
+  if(g.phase!=='bossReward'||g.stage<=TOTAL_STAGES||g.bossOffers.length||BOSS_RELICS.some(r=>!has(g,r.id)))return old;
   advanceBattle(g);break;
  }
  case 'ackResult':if(!g.resultPending)return old;g.resultPending=false;break;

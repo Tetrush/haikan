@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {RULES as C, BALANCE, BOSS_RELICS, TOTAL_STAGES} from './config.ts';
 import { score, nextDora, type Tile } from './scoring.ts';
-import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, canConfirm, combatScore, enemyTraits, enemy, enemyMaxLife, enemyIncomingDamage, canBuyDraw, healCombat, kanKinds, floorOf, battleOf, isBoss, rerollPrice, carryPrice, carrySurcharge, migrateInheritance, offered, needsCarryConfirmation, type Game } from './game.ts';
+import { newGame, reduce, wholePool, damage, playerScore, inheritance, foresight, poolPrice, canSkip, canConfirm, combatScore, enemyTraits, endlessDepth, npcWinCap, clearedStages, enemy, enemyMaxLife, enemyIncomingDamage, canBuyDraw, healCombat, kanKinds, floorOf, battleOf, isBoss, rerollPrice, carryPrice, carrySurcharge, migrateInheritance, offered, needsCarryConfirmation, type Game } from './game.ts';
 BALANCE.mode='baseline';
 const tiles=(k:number[])=>k.map((kind,id)=>({id,kind}));
 const hand=tiles([1,2,3,4,5,6,10,11,12,23,24,25,13,13]);
@@ -204,3 +204,34 @@ q=newGame(43);q.stage=2;q.phase='route';q.route=['heal','normal'];q.hp=99.5;q=re
 q=winning(5,50.5);q.relics.push('boss-elixir');q=reduce(q,{type:'end'});q=reduce(q,{type:'ackResult'});q=reduce(q,{type:'start'});assert.equal(q.hp,55.5);assert.equal(q.recovered,5);
 q=fixture(kinds,[],'ready');q.hp=50;q.recovered=19.5;assert.equal(healCombat(q,2.5),0.5);assert.equal(q.hp,50.5);assert.equal(q.recovered,20);
 console.log('v0.6.2 fractional recovery, rest, jade, elixir and boss cap assertions passed.');
+
+// v0.7 endless: old clear state, campaign boundary, preserved resources, unbounded progression.
+BALANCE.mode='combined';
+q=winning(TOTAL_STAGES,70);q.relics.push('lens','boss-carry');q.gold=200;q.inherit=5;q.vision=4;
+q=reduce(q,{type:'end'});assert.equal(q.phase,'bossReward');assert.equal(reduce(q,{type:'continueEndless'}),q);
+q=reduce(q,{type:'ackResult'});assert.equal(reduce(q,{type:'skipBossReward'}),q);
+q=reduce(q,{type:'bossRelic',id:q.bossOffers[0]});assert.equal(q.phase,'won');assert.equal(clearedStages(q),18);
+const saved=JSON.parse(JSON.stringify(q)) as Game, oldIds=wholePool(saved).map(t=>t.id).sort((a,b)=>a-b);
+q=reduce(saved,{type:'continueEndless'});assert.equal(q.stage,19);assert.equal(q.phase,'route');assert.equal(clearedStages(q),18);
+assert.equal(q.hp,saved.hp);assert.equal(q.gold,saved.gold);assert.equal(q.inherit,saved.inherit);assert.equal(q.vision,saved.vision);assert.deepEqual(q.relics,saved.relics);assert.deepEqual(q.player,saved.player);assert.deepEqual(wholePool(q).map(t=>t.id).sort((a,b)=>a-b),oldIds);
+assert.equal(reduce(q,{type:'continueEndless'}),q);assert.equal(endlessDepth(q),1);assert.equal(npcWinCap(q),3.3);assert.equal(q.forecast.length,13);
+if(q.route.includes('normal'))q=reduce(q,{type:'route',event:'normal'});else if(q.route.includes('elite'))q=reduce(q,{type:'route',event:'elite'});else{q=reduce(q,{type:'route',event:'heal'});q=reduce(q,{type:'route',event:'normal'})}
+assert.equal(q.phase,'inherit');q=reduce(q,{type:'carry',id:q.player[0].id});q=reduce(q,{type:'start'});assert.equal(q.phase,'draw');assert.equal(q.npcHP,enemyMaxLife(q));check(q);
+for(let i=1;i<=6;i++){
+ const base={...q,stage:12+i};
+ const floor4={...q,stage:18+i},floor5={...q,stage:24+i};
+ assert.equal(enemy(floor4).hp,Math.ceil(enemy(base).hp*1.15));
+ assert.equal(enemy(floor5).hp,Math.ceil(enemy(base).hp*1.15**2));
+ assert.equal(enemyTraits(floor4).fixed,enemyTraits(base).fixed+4000);
+ assert.equal(enemyTraits(floor5).fixed,enemyTraits(base).fixed+8000);
+ assert.equal(npcWinCap(base),3);assert.equal(npcWinCap(floor5),3.6);
+ assert.equal(enemy(floor4).offers,enemy(base).offers);assert.equal(enemy(floor4).draws,enemy(base).draws);
+}
+q=winning(23,75);q=reduce(q,{type:'end'});assert.equal(q.stage,24);assert.equal(q.phase,'inherit');assert.equal(clearedStages(q),23);
+q=winning(24,50);q=reduce(q,{type:'end'});assert.equal(q.phase,'bossReward');assert.equal(clearedStages(q),24);
+q=reduce(q,{type:'ackResult'});q=reduce(q,{type:'bossRelic',id:q.bossOffers[0]});assert.equal(q.stage,25);assert.equal(q.phase,'route');check(q);
+q=winning(84,50);q.relics=BOSS_RELICS.map(r=>r.id);q.playerBank=1_000_000;q=reduce(q,{type:'end'});assert.equal(q.phase,'bossReward');assert.equal(q.bossOffers.length,0);assert.equal(reduce(q,{type:'skipBossReward'}),q);
+q=reduce(q,{type:'ackResult'});q=reduce(q,{type:'skipBossReward'});assert.equal(q.stage,85);assert.equal(q.phase,'route');assert.equal(clearedStages(q),84);check(q);
+q=winning(25,1);q.npcBank=1_000_000;q=reduce(q,{type:'end'});assert.equal(q.phase,'lost');assert.equal(clearedStages(q),24);assert.equal(reduce(q,{type:'continueEndless'}),q);
+q.stage=60000;assert(Number.isFinite(enemy(q).hp));assert(Number.isFinite(combatScore(q,'npc').total));
+console.log('v0.7 campaign continuation, endless scaling, resource conservation, boss exhaustion and defeat assertions passed.');

@@ -58,6 +58,8 @@ export type BossRelicId = typeof BOSS_RELICS[number]['id'];
 export type RelicId = NormalRelicId | BossRelicId;
 export const ALL_RELICS = [...RELICS,...BOSS_RELICS];
 export const TOTAL_STAGES = RULES.stages * RULES.floors;
+// Endless starts only after the normal campaign. Initial tuning, independent of floors 1–3.
+export const ENDLESS = { hpGrowth: 1.15, fixedPerFloor: 4000, winCapPerFloor: 0.3, safeMaxHp: 1_000_000_000 } as const;
 export const ENEMIES = [
  {name:'旅の雀士',title:'速攻型',suit:-1,hp:6,target:21,reward:8,draws:1,seed:1,offers:2},
  {name:'石門の番人',title:'刻子型',suit:-1,hp:8,target:24,reward:9,draws:1,seed:2,offers:2},
