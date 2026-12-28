@@ -80,13 +80,13 @@ function winning(stage:number,hp=39){
 }
 assert.equal(TOTAL_STAGES,18);assert.equal(floorOf(7),2);assert.equal(battleOf(12),6);
 q=winning(5);q=reduce(q,{type:'end'});assert(q.result?.defeated);assert.equal(q.stage,6);assert.equal(q.phase,'inherit');assert.equal(q.route.length,0);q=reduce(q,{type:'ackResult'});assert.equal(reduce(q,{type:'route',event:'elite'}),q);q=reduce(q,{type:'start'});assert(isBoss(q));assert(!q.elite);check(q);
-q=winning(6);const poolSize=wholePool(q).length;q=reduce(q,{type:'end'});assert(q.result?.defeated);assert.equal(q.phase,'bossReward');assert.equal(q.hp,70);assert.equal(q.bossHeal,31);assert.equal(q.result?.bossHeal,31);assert.equal(q.bossOffers.length,3);const choice=q.bossOffers[0];assert.equal(reduce(q,{type:'bossRelic',id:choice}),q,'result blocks reward until acknowledged');q=reduce(q,{type:'ackResult'});
+q=winning(6);const poolSize=wholePool(q).length;q=reduce(q,{type:'end'});assert(q.result?.defeated);assert.equal(q.phase,'bossReward');assert.equal(q.hp,58);assert.equal(q.bossHeal,19);assert.equal(q.result?.bossHeal,19);assert.equal(q.bossOffers.length,3);const choice=q.bossOffers[0];assert.equal(reduce(q,{type:'bossRelic',id:choice}),q,'result blocks reward until acknowledged');q=reduce(q,{type:'ackResult'});
 const unoffered=BOSS_RELICS.find(x=>!q.bossOffers.includes(x.id))!.id;assert.equal(reduce(q,{type:'bossRelic',id:unoffered}),q);q=reduce(q,{type:'bossRelic',id:choice});assert(q.relics.includes(choice));assert.equal(q.stage,7);assert.equal(q.phase,'route');assert.equal(wholePool(q).length,poolSize);assert.equal(q.bossOffers.length,0);assert.equal(reduce(q,{type:'bossRelic',id:choice}),q);check(q);
 q=winning(12,100);q.relics.push(choice);q=reduce(q,{type:'end'});assert.equal(q.hp,100);assert(!q.bossOffers.includes(choice));assert.equal(q.bossHeal,0);
-q=winning(TOTAL_STAGES,1);q=reduce(q,{type:'end'});assert.equal(q.phase,'bossReward');assert.equal(q.hp,51);q=reduce(q,{type:'ackResult'});q=reduce(q,{type:'bossRelic',id:q.bossOffers[0]});assert.equal(q.phase,'won');
+q=winning(TOTAL_STAGES,1);q=reduce(q,{type:'end'});assert.equal(q.phase,'bossReward');assert.equal(q.hp,31);q=reduce(q,{type:'ackResult'});q=reduce(q,{type:'bossRelic',id:q.bossOffers[0]});assert.equal(q.phase,'won');
 q=fixture(kinds,[0,8,33]);q.relics.push('boss-draw','boss-reroll','boss-offers');q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.draws,2);assert.equal(offered(q),5);assert.equal(q.offers.length,5);assert.equal(q.freeRerolls,1);q.gold=0;assert.equal(rerollPrice(q),0);q=reduce(q,{type:'reroll'});assert.equal(q.freeRerolls,0);assert.equal(q.gold,0);assert.equal(reduce(q,{type:'reroll'}),q);q=reduce(q,{type:'skip'});assert.equal(q.draws,1);assert.equal(q.freeRerolls,0);q=reduce(q,{type:'skip'});q=reduce(q,{type:'end'});assert.equal(q.freeRerolls,1);check(q);
 q=fixture(kinds,[0,8,33]);q.inherit=5;q.relics.push('legacy','boss-carry');assert.equal(inheritance(q),10);const normal=playerScore(q).total;q.relics.push('boss-score');assert.equal(playerScore(q).total,Math.floor(normal*1.3));
-q=winning(4,50);q.relics.push('boss-leech');q=reduce(q,{type:'end'});assert.equal(q.hp,51,'overkill should not heal more than actual HP removed');assert.equal(q.result?.leech,1);
+q=winning(4,50);q.relics.push('boss-leech');q=reduce(q,{type:'end'});assert.equal(q.hp,50.5,'overkill should not heal more than actual HP removed');assert.equal(q.result?.leech,0.5);
 // Empty carry is legal, but UI asks for confirmation when a usable slot exists.
 q=newGame(123);q.phase='inherit';q.inherit=0;assert(!needsCarryConfirmation(q));q.inherit=1;assert(needsCarryConfirmation(q));q.carry=[q.player[0].id];assert(!needsCarryConfirmation(q));q.carry=[];q.resultPending=true;assert(!needsCarryConfirmation(q));q.resultPending=false;q.phase='route';assert(!needsCarryConfirmation(q));q.phase='inherit';q.inherit=0;q.relics.push('boss-carry');assert(needsCarryConfirmation(q));
 // High score differences compound exponentially; retain the current balance rule.
@@ -104,7 +104,7 @@ assert.equal(carryPrice(q,2),0);assert.equal(carryPrice(q,5),6);assert.equal(car
 q.relics.push('boss-carry');assert.equal(carryPrice(q,10),81,'boss-carry increases capacity but does not discount');q.relics.push('bag');assert.equal(carryPrice(q,10),65);
 q=winning(5);q=reduce(q,{type:'end'});q=reduce(q,{type:'ackResult'});q.inherit=5;q.gold=14;for(const t of q.player.slice(0,5))q=reduce(q,{type:'carry',id:t.id});assert.equal(carryPrice(q),15);assert.equal(reduce(q,{type:'start'}),q);q.gold=15;q=reduce(q,{type:'start'});assert.equal(q.gold,0);check(q);
 q=winning(1,50);q.relics.push('wallet','restraint','hourglass');q=reduce(q,{type:'end'});assert.equal(q.result?.early,27);assert((q.result?.gold??0)>=12);
-q=fixture(kinds,[0,8,33]);q.relics.push('first-win');q.hp=50;q=reduce(q,{type:'skip'});assert.equal(q.hp,55);q=reduce(q,{type:'end'});q=reduce(q,{type:'skip'});assert.equal(q.hp,55);
+q=fixture(kinds,[0,8,33]);q.relics.push('first-win');q.hp=50;q=reduce(q,{type:'skip'});assert.equal(q.hp,52.5);q=reduce(q,{type:'end'});q=reduce(q,{type:'skip'});assert.equal(q.hp,52.5);
 q=fixture(kinds,[0,8,33]);const plain=playerScore(q);q.relics.push('boss-blessing');assert.equal(playerScore(q).han,plain.han+2);
 q=winning(4);q.relics.push('boss-blessing');assert.equal(playerScore(q).points,32000);
 q=newGame(43);q.phase='shop';q.gold=100;q.shopRelics=['merchant','vessel','doll'];q=reduce(q,{type:'relic',id:'merchant'});assert.equal(q.gold,80);q=reduce(q,{type:'relic',id:'vessel'});assert.equal(q.gold,60);assert.equal(q.hp,115);
@@ -173,7 +173,7 @@ q=fixture([0,8,9,17,18,26,27,28,29,30,31,32,33,33],[],'ready');q.stage=8;
 const pool2=[...q.npc,...q.wall];q.npc=[0,0,0,1,2,3,4,5,6,7,8,8,8,4].map(k=>pool2.splice(pool2.findIndex(t=>t.kind===k),1)[0]);q.wall=pool2;q.npcLast=4;q.npcMultiplier=1.5;
 assert.equal(enemyTraits(q).growth,1);q.stage=14;assert.equal(enemyTraits(q).growth,1.1);
 q=reduce(q,{type:'end'});assert.equal(q.npcWins,1);assert.equal(q.npcMultiplier,1.5*1.5*1.1);assert(q.npcBank>=12000);check(q);
-q=winning(6,40);q.recovered=20;q.relics.push('boss-leech');q=reduce(q,{type:'end'});assert.equal(q.result?.leech,0);assert.equal(q.result?.bossHeal,30);assert.equal(q.hp,70);
+q=winning(6,40);q.recovered=20;q.relics.push('boss-leech');q=reduce(q,{type:'end'});assert.equal(q.result?.leech,0);assert.equal(q.result?.bossHeal,18);assert.equal(q.hp,58);
 console.log('v0.6 physical kan release, NPC growth and boss recovery exception passed.');
 
 // New configuration and combat-only effects.
@@ -194,3 +194,13 @@ const ids3=wholePool(q).map(t=>t.id).sort((a,b)=>a-b);
 q=reduce(q,{type:'end'});assert(q.npcWins>=1);assert(q.npcBank>0);assert.equal(q.npcBroken,false);assert.deepEqual(wholePool(q).map(t=>t.id).sort((a,b)=>a-b),ids3);check(q);
 BALANCE.buyDraw=true;q=fixture(kinds,[0,8,33]);q.gold=30;q=reduce(q,{type:'buyDraw'});q=reduce(q,{type:'confirmWin'});assert(q.boughtDraw);assert.equal(q.draws,2);assert(!canBuyDraw(q));assert.equal(q.gold,22);check(q);BALANCE.buyDraw=false;
 console.log('v0.6.1 multi-draw NPC banking and purchase persistence passed.');
+
+// v0.6.2 healing rebalance: fractional HP, healing sources, and maximum HP.
+q=winning(6,99.5);q=reduce(q,{type:'end'});assert.equal(q.hp,100);assert.equal(q.result?.bossHeal,0.5);
+q=winning(1,50);q.player[0].upgrade='jade';q.player[1].upgrade='jade';q=reduce(q,{type:'end'});assert.equal(q.hp,51);assert.equal(q.recovered,1);
+q=winning(1,50);q.player[0].upgrade='jade';q=reduce(q,{type:'end'});assert.equal(q.hp,50.5);assert.equal(q.recovered,0.5);
+q=newGame(43);q.stage=2;q.phase='route';q.route=['heal','normal'];q.hp=50.5;q=reduce(q,{type:'route',event:'heal'});assert.equal(q.hp,65.5);
+q=newGame(43);q.stage=2;q.phase='route';q.route=['heal','normal'];q.hp=99.5;q=reduce(q,{type:'route',event:'heal'});assert.equal(q.hp,100);
+q=winning(5,50.5);q.relics.push('boss-elixir');q=reduce(q,{type:'end'});q=reduce(q,{type:'ackResult'});q=reduce(q,{type:'start'});assert.equal(q.hp,55.5);assert.equal(q.recovered,5);
+q=fixture(kinds,[],'ready');q.hp=50;q.recovered=19.5;assert.equal(healCombat(q,2.5),0.5);assert.equal(q.hp,50.5);assert.equal(q.recovered,20);
+console.log('v0.6.2 fractional recovery, rest, jade, elixir and boss cap assertions passed.');

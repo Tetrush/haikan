@@ -116,7 +116,7 @@ export function combatScore(g:Game,side:'player'|'npc'):CombatScore{
 }
 export const canConfirm=(g:Game)=>!g.resultPending&&['draw','ready'].includes(g.phase)&&playerScore(g).complete;
 function markComplete(g:Game){
- if(playerScore(g).complete){g.turnHadComplete=true;if(!g.firstComplete){g.firstComplete=true;if(has(g,'first-win')){const h=healCombat(g,5);if(h)log(g,'癒やしの勾玉：初和了回復 +'+h+' HP')}}}
+ if(playerScore(g).complete){g.turnHadComplete=true;if(!g.firstComplete){g.firstComplete=true;if(has(g,'first-win')){const h=healCombat(g,C.firstWinHeal);if(h)log(g,'癒やしの勾玉：初和了回復 +'+h+' HP')}}}
 }
 function confirmPlayer(g:Game){
  const points=Math.floor(playerScore(g).total*g.playerMultiplier);
@@ -197,7 +197,7 @@ function startBattle(g:Game,kind:'normal'|'elite'){
  g.npc=[];g.kan=[];g.last=undefined;g.npcLast=undefined;g.dora=takeN(g,C.initialDora+(has(g,'fortune')?1:0));
  g.paidSinceCompare=0;g.firstComplete=false;g.comebackTurn=0;
  g.playerBank=0;g.npcBank=0;g.playerMultiplier=1;g.npcMultiplier=1;g.playerWins=0;g.npcWins=0;g.recovered=0;g.npcCompleteSince=undefined;
- if(has(g,'boss-elixir'))healCombat(g,10);
+ if(has(g,'boss-elixir'))healCombat(g,C.bossElixirHeal);
  g.elite=kind==='elite'&&!isBoss(g);g.turn=1;g.npcMax=enemyMaxLife(g);g.npcHP=g.npcMax;
  g.supportUsed=false;g.route=[];g.result=undefined;g.resultPending=false;g.npcBroken=false;g.shopBought=[];npcDeal(g);log(g,enemy(g).name+'との対局開始');openTurn(g);
 }
@@ -217,7 +217,7 @@ function finishBattle(g:Game){
  log(g,'撃破！ 基本報酬 +'+reward+'G／早期撃破 +'+early+'G');
  if(g.elite){const available=RELICS.filter(r=>!has(g,r.id));if(available.length){const r=weighted(g,available,1)[0];grant(g,r.id);log(g,'エリート報酬：'+r.name)}}
  if(isBoss(g)){
-  const heal=Math.ceil((maxLife(g)-g.hp)*C.bossHeal);g.hp+=heal;g.bossHeal=heal;
+  const missing=maxLife(g)-g.hp;const heal=Math.min(missing,Math.ceil(missing*C.bossHeal));g.hp+=heal;g.bossHeal=heal;
   if(g.result){g.result.bossHeal=heal;g.result.playerAfter=g.hp}
   log(g,'フロアボス撃破！ ライフ +'+heal+' HP');
   g.bossOffers=weighted(g,BOSS_RELICS.filter(r=>!has(g,r.id)),C.bossChoices).map(r=>r.id);
@@ -242,7 +242,7 @@ function compare(g:Game){
  let leech=0;
  if(winner==='player'){
   healCombat(g,g.player.filter(t=>t.upgrade==='jade').length*C.jadeBonus);
-  if(has(g,'boss-leech')){leech=healCombat(g,Math.ceil((npcBefore-g.npcHP)*C.bossLeech));if(leech)log(g,'血玉の盃：ライフ +'+leech+' HP')}
+  if(has(g,'boss-leech')){leech=healCombat(g,Math.ceil((npcBefore-g.npcHP)*C.bossLeech*2)/2);if(leech)log(g,'血玉の盃：ライフ +'+leech+' HP')}
  }
  g.paidSinceCompare=0;g.gold+=income+reward;g.result={turn:g.turn,player:p,npc:n,damage:dmg,winner,gold:income+reward,early:0,stage:g.stage,enemyName:enemy(g).name,playerBefore,playerAfter:g.hp,npcBefore,npcAfter:g.npcHP,leech,playerParts,npcParts};g.resultPending=true;
  log(g,'第'+g.turn+'ターン比較：'+(winner==='player'?'勝利 −'+dmg+' NPC HP':winner==='npc'?'敗北 −'+dmg+' HP':'引き分け')+' / +'+(income+reward)+'G');
